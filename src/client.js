@@ -51,6 +51,9 @@ export class OpenIDConnectClient {
 
     const error = callbackParams.get('error');
     if (error) {
+      if (callbackParams.get('state') !== checks?.state) {
+        throw new OpenIDConnectBadRequest('The state in the error response does not match the login transaction');
+      }
       throw new OpenIDConnectError(error, callbackParams.get('error_description'), callbackParams.get('error_uri'));
     }
 

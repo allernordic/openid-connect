@@ -737,9 +737,11 @@ describe('callback response_mode: form_post', () => {
   it('should error when the body is empty', async () => {
     const app = createApp(auth(defaultConfig));
 
-    const response = await request(app).post('/callback');
+    const vercookie = await generateTransactionCookie({ state: '__test_state__', nonce: '__test_nonce__' });
+
+    const response = await request(app).post('/callback').set('Cookie', `auth_verification=${vercookie}`);
     expect(response.statusCode, response.text).to.equal(400);
-    expect(response.body.err?.message).to.be.ok;
+    expect(response.body.err?.message).to.match(/No authorization code found/);
   });
 
   it('should error when the state cookie is missing', async () => {
@@ -751,7 +753,7 @@ describe('callback response_mode: form_post', () => {
     });
 
     expect(response.statusCode, response.text).to.equal(400);
-    expect(response.body.err?.code).to.equal('OAUTH_INVALID_RESPONSE');
+    expect(response.body.err?.message).to.match(/"auth_verification" cookie not found/);
   });
 
   it("should error when state doesn't match", async () => {
@@ -868,13 +870,16 @@ describe('callback response_mode: form_post', () => {
       });
 
     expect(response.statusCode, response.text).to.equal(400);
-    expect(response.body.err.code).to.equal('OAUTH_INVALID_RESPONSE');
+    expect(response.body.err?.message).to.match(/"auth_verification" cookie not found/);
   });
 
   it('should include oauth error properties in error', async () => {
     const app = createApp(auth(defaultConfig));
 
-    const response = await request(app).post('/callback').send({
+    const vercookie = await generateTransactionCookie({ state: '__test_state__', nonce: '__test_nonce__' });
+
+    const response = await request(app).post('/callback').set('Cookie', `auth_verification=${vercookie}`).send({
+      state: '__test_state__',
       error: 'foo',
       error_description: 'bar',
       code: 'TEST_CODE',

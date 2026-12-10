@@ -1,5 +1,6 @@
 export class OpenIDConnectError extends Error {
   /**
+   * Raised when the issuer answers the login with an OAuth error, e.g. `access_denied`
    * @param {string} error
    * @param {string} [errorDescription]
    * @param {string} [errorUri]
@@ -9,6 +10,8 @@ export class OpenIDConnectError extends Error {
     this.error = error;
     this.error_description = errorDescription;
     this.error_uri = errorUri;
+    /** @type {Record<string, any> | undefined} verified login state, as returned by `getLoginState` */
+    this.state = undefined;
     this.statusCode = 400;
   }
 }

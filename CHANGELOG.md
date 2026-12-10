@@ -1,5 +1,23 @@
 # Change Log
 
+## v2.0.0
+
+### Breaking
+
+- the callback requires the transaction cookie set by `/login` or `res.oidc.login()`. Logins that are not started by the app in the same browser, such as issuer initiated ones, are answered with a 400 error
+- a failed callback no longer clears an existing session
+- an OAuth error response without the matching `state` is answered with a generic 400 error, without the `error` properties
+
+### Security
+
+- fix login CSRF: the callback exchanged the authorization code even when the transaction cookie was missing, so a crafted `/callback?code=` link could log a user in to someone else's account at issuers that do not enforce PKCE. Without the transaction cookie the callback now answers 400 and never calls the token endpoint. If the user is already logged in, e.g. when navigating back to the callback, they are redirected to `baseURL`
+- fix forced logout: a failed callback no longer clears an existing session, so a crafted callback link cannot log a user out. A login rejected by `afterCallback` still ends without a session
+- `state` in an OAuth error response is verified against the transaction cookie before the error is trusted
+
+### Additions
+
+- errors from OAuth error responses, e.g. `access_denied`, expose the verified login state as `err.state`
+
 ## v1.0.1
 
 - bump `openid-client` to `^6.9.0`

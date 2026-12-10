@@ -23,6 +23,7 @@ Inspired and borrowed from [express-openid-connect](https://www.npmjs.com/packag
   - [`UnauthorizedError`](#unauthorizederror)
   - [`ForbiddenError`](#forbiddenerror)
   - [`Store`](#store)
+- [Handling a denied login](#handling-a-denied-login)
 - [Protecting APIs with bearer tokens](#protecting-apis-with-bearer-tokens)
 - [Authorization with claim checks](#authorization-with-claim-checks)
 - [Rotating the secret](#rotating-the-secret)
@@ -152,7 +153,7 @@ All options are validated with a schema when `auth()` is called; an invalid or m
     - `httpOnly`: hide the cookie from client side scripts, default `true`
     - `sameSite`: `lax`, `strict` or `none`, default `Lax`. With `none` you need your own CSRF protection
     - `secure`: default `true` for an `https` or `'autodetect'` `baseURL`. Must be `false` for an `http` `baseURL`, since secure cookies are not sent over plain http. Setting it to `false` over https or with `'autodetect'` logs a warning. Autodetect does not derive it from the request, so a misconfigured `trust proxy` cannot strip `Secure`; serving autodetect over plain http (other than `localhost`, which browsers treat as secure) requires `secure: false`
-- `transactionCookie`: the short lived cookie that carries `state`, `nonce` and the PKCE verifier between the login redirect and the callback
+- `transactionCookie`: the short lived cookie that carries `state`, `nonce` and the PKCE verifier between the login redirect and the callback. It is signed with `secret`. A callback without it is rejected with a 400 error, or redirected to `baseURL` when the user is already logged in, so a login has to start in this app and in the same browser
   - `name`: cookie name, default `auth_verification`
   - `sameSite`: `Lax`, `Strict` or `None`, defaults to `session.cookie.sameSite`. `response_mode: 'form_post'` forces `None` on this cookie
 - `backchannelLogout`: default `false`. `true` enables the `POST /backchannel-logout` route with the default hooks, an object configures them. Enabling it requires a `backchannelLogout.store`, or a `session.store` to reuse, or custom `isLoggedOut` and `onLogoutToken` hooks
@@ -217,6 +218,57 @@ Error with `statusCode: 403` passed to `next()` when an authenticated request fa
 ### `Store`
 
 Base class for express-session compatible, callback based, session stores. Store factories that expect the express-session module can be instantiated with `auth`, which exposes this class as `auth.Store`, e.g. `memorystore(auth)`. Stores extending `Store` are promisified internally; other stores are assumed to be promise based.
+
+## Handling a denied login
+
+When the user cancels or is denied at the issuer, the callback calls `next()` with an error: `statusCode: 400`, `error: 'access_denied'` and, when the issuer sent them, `error_description` and `error_uri`. An existing session is left as it was. `err.state` holds the object returned by `getLoginState` and has been verified against the transaction cookie, so an error handler can use it to send the user back to where they came from. The `auth_cancelled` query parameter tells the page to show a message.
+
+```javascript
+import express from 'express';
+
+import { auth } from '@aller/openid-connect';
+
+const baseURL = 'https://app.example.com/';
+const app = express();
+
+app.use(
+  auth({
+    baseURL,
+    secret: 'supers3cret',
+    clientID: 'insecure-client-id',
+    issuerBaseURL: 'https://op.example.com',
+    authRequired: false,
+    getLoginState(req, options) {
+      const returnTo = localPath(req.query.return_to);
+      return { returnTo: returnTo ?? options.returnTo, return_to: returnTo };
+    },
+  })
+);
+
+app.get(['/', '/articles/:id'], (req, res) => {
+  if (req.oidc.isAuthenticated()) return res.send('Welcome');
+
+  const message = req.query.auth_cancelled ? '<p>Login was cancelled.</p>' : '';
+  res.send(`${message}<a href="/login?return_to=${encodeURIComponent(req.originalUrl)}">Log in</a>`);
+});
+
+app.use((err, req, res, next) => {
+  if (err.error !== 'access_denied' || !err.state) return next(err);
+
+  const returnUrl = new URL(err.state.return_to ?? '/', baseURL);
+  returnUrl.searchParams.set('auth_cancelled', 'true');
+  res.redirect(returnUrl.href);
+});
+
+function localPath(value) {
+  if (typeof value !== 'string' || !value.startsWith('/') || !URL.canParse(value, baseURL)) return undefined;
+  return new URL(value, baseURL).origin === new URL(baseURL).origin ? value : undefined;
+}
+```
+
+- `return_to` comes from a link that anyone can craft. `localPath` only lets through paths on the same origin, which prevents open redirects such as `//evil.example.com`.
+- `returnTo` is where a successful login ends up, `return_to` where a denied one does. A login triggered by a protected page has no `return_to` and falls back to `/`, since returning to the protected page would start the login over again.
+- Anyone can add `auth_cancelled` to a link, so use it only to pick a fixed message. Show it to anonymous users only: the parameter stays in the URL if the user logs in from that page afterwards.
 
 ## Protecting APIs with bearer tokens
 

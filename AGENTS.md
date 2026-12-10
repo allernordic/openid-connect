@@ -47,7 +47,7 @@ Two cookie stores in `cookie-store.js`:
 - `DefaultCookieStore` — encrypts the full session payload into the `appSession` cookie using `jose` (key store derived from `config.secret`). Large payloads are chunked across `appSession.0`, `appSession.1`, … up to `MAX_COOKIE_SIZE = 4096` bytes per cookie.
 - `CustomCookieStore` — activated when `config.session.store` is supplied. Cookie holds only the session id (optionally HMAC-signed when `signSessionStoreCookie: true`); data is read/written via the user store. Uses `res.end` override + `onHeaders` to persist on response end, and `REGENERATED_SESSION_ID` on identity change.
 
-`replaceSession()` behavior differs between the two stores — default replaces in place, custom store also regenerates the id. Callback flow in `ResponseContext#callback` handles three cases: new sub ≠ current sub (replace), current session had no sub yet (merge via `session.update()`), or first-time (assign).
+`replaceSession()` behavior differs between the two stores — default replaces in place, custom store also regenerates the id. Callback flow in `ResponseContext#callback` handles three cases: new sub ≠ current sub (replace), current session had no sub yet (merge via `session.update()`), or first-time (assign). A callback without a valid transaction cookie never reaches the token endpoint: it redirects to `baseURL` when already authenticated, else fails with 400. A failed callback leaves the existing session alone unless the new session was already assigned (e.g. `afterCallback` throws), then it is cleared.
 
 ### Backchannel logout (`src/hooks/backchannelLogout/*`, `ResponseContext#backchannelLogout`)
 

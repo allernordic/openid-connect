@@ -9,7 +9,7 @@ import { AccessToken } from './access-token.js';
 import { getClient } from './client.js';
 import { SESSION, SESSION_STORE, COOKIES, SKIP_SILENT_LOGIN_COOKIE_NAME, BASE_URL_AUTODETECT } from './constants.js';
 import { Debug } from './debug.js';
-import { OpenIDConnectBadRequest } from './errors.js';
+import { OpenIDConnectBadRequest, OpenIDConnectError } from './errors.js';
 import { onLogIn as onLogin } from './hooks/backchannelLogout/onLogIn.js';
 import { onLogoutToken } from './hooks/backchannelLogout/onLogoutToken.js';
 import { getRemoteJWKSet } from './jwks.js';
@@ -343,16 +343,29 @@ export class ResponseContext {
     const res = this.#res;
 
     let state;
+    let sessionChanged = false;
     try {
+      const authVerification = await this.#transient.getOnce(config.transactionCookie.name, req, res);
+
+      // without the transaction there is nothing to verify the response against, accepting it would allow login CSRF
+      if (!authVerification) {
+        if (req.oidc.isAuthenticated()) {
+          debug('callback without transaction cookie, user is already authenticated, redirecting to %s', this.baseURL);
+          return res.redirect(this.baseURL);
+        }
+
+        throw new OpenIDConnectBadRequest(
+          `"${config.transactionCookie.name}" cookie not found or invalid. The login must be started by this app in the same browser`
+        );
+      }
+
+      const checks = JSON.parse(authVerification);
+      state = decodeState(checks.state);
+
       const { client, issuer } = await getClient(config);
       const redirectUri = options?.redirectUri || this.getRedirectUri();
 
       const callbackParams = req.method === 'POST' ? req.body : req.query;
-
-      const authVerification = await this.#transient.getOnce(config.transactionCookie.name, req, res);
-
-      const checks = authVerification ? JSON.parse(authVerification) : {};
-      state = decodeState(checks.state);
 
       const tokenSet = await client.callback(redirectUri, callbackParams, checks, {
         exchangeBody: {
@@ -370,6 +383,7 @@ export class ResponseContext {
       const newSession = new TokenSetSession(tokenSet);
       const newSub = newSession.sub;
 
+      sessionChanged = true;
       if (currentSub && newSub !== currentSub) {
         await this.cookieApi.replaceSession(newSession);
       } else if (currentSession && !currentSub && newSub) {
@@ -393,7 +407,9 @@ export class ResponseContext {
       await this.cookieApi.setSessionCookie();
     } catch (err) {
       if (!state?.attemptingSilentLogin) {
-        this.session = undefined;
+        // a login rejected after its session was assigned, e.g. by afterCallback, must not stay logged in
+        if (sessionChanged) this.session = undefined;
+        if (err instanceof OpenIDConnectError) err.state = state;
         return this.#next(err);
       }
     }
