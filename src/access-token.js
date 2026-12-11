@@ -99,7 +99,7 @@ export class AccessToken {
     await this.#cookieApi.setSessionCookie();
 
     // @ts-ignore
-    return new this.constructor(config, this.#req);
+    return new this.constructor(config, this.#req, this.#res);
   }
 
   toJSON() {

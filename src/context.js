@@ -50,7 +50,7 @@ export class RequestContext {
 
   get accessToken() {
     if (!this.session?.access_token) {
-      return;
+      return undefined;
     }
 
     return new AccessToken(this.#config, this.#req, this.#res);
@@ -282,6 +282,7 @@ export class ResponseContext {
       }
 
       debug('redirecting to %s', authorizationUrl);
+      res.set('cache-control', 'no-store');
       res.redirect(authorizationUrl.toString());
     } catch (err) {
       this.#next(err);
@@ -326,7 +327,7 @@ export class ResponseContext {
 
       returnUrl = await this.getLogoutUrl(returnUrl, idToken, options?.logoutParams);
 
-      debug('logging out of identity provider, redirecting to %s', returnUrl);
+      debug('logging out of identity provider, redirecting to %s', returnUrl.split('?')[0]);
       res.redirect(returnUrl);
     } catch (err) {
       this.#next(err);
@@ -348,16 +349,21 @@ export class ResponseContext {
     const config = this.#config;
     const req = this.#req;
     const res = this.#res;
+    const transient = this.#transient;
+
+    res.set('cache-control', 'no-store');
 
     let state;
     let sessionChanged = false;
     /** @type {import('./session.js').Session} */
     let previousSession;
     try {
-      const authVerification = await this.#transient.getOnce(config.transactionCookie.name, req, res);
+      const authVerification = await transient.getTransactionCookie(req);
 
       // without the transaction there is nothing to verify the response against, accepting it would allow login CSRF
       if (!authVerification) {
+        transient.clearTransactionCookie(res);
+
         if (req.oidc.isAuthenticated()) {
           debug('callback without transaction cookie, user is already authenticated, redirecting to %s', this.baseURL);
           return res.redirect(this.baseURL);
@@ -371,10 +377,19 @@ export class ResponseContext {
       const checks = JSON.parse(authVerification);
       state = decodeState(checks.state);
 
+      const callbackParams = req.method === 'POST' ? req.body : req.query;
+
+      // the cookie is kept, it belongs to another login that may still complete, e.g. in another tab
+      if ((callbackParams?.code || callbackParams?.error) && callbackParams.state !== checks.state) {
+        throw new OpenIDConnectBadRequest(
+          `The state in the ${callbackParams.error ? 'error ' : ''}response does not match the login transaction`
+        );
+      }
+
+      transient.clearTransactionCookie(res);
+
       const { client, issuer } = await getClient(config);
       const redirectUri = options?.redirectUri || this.getRedirectUri();
-
-      const callbackParams = req.method === 'POST' ? req.body : req.query;
 
       const tokenSet = await client.callback(redirectUri, callbackParams, checks, {
         exchangeBody: {
@@ -451,7 +466,7 @@ export class ResponseContext {
       const onToken = this.backchannelLogoutOptions.onLogoutToken || onLogoutToken;
       try {
         await onToken(token, config);
-        res.status(204).send();
+        res.status(200).send();
       } catch (/** @type {any} */ e) {
         debug('req.oidc.backchannelLogout() failed with: %s', e.message);
         res.status(400).json({
@@ -471,12 +486,17 @@ export class ResponseContext {
           throw new Error('No JWKS URI found in issuer metadata');
         }
 
-        const jwks = getRemoteJWKSet(jwksUri, config.httpUserAgent);
+        const jwks = getRemoteJWKSet(jwksUri, {
+          userAgent: config.httpUserAgent,
+          timeout: config.httpTimeout,
+          fetch: config.customFetch,
+        });
 
         const { payload, protectedHeader } = await jwtVerify(logoutToken, jwks, {
           issuer: issuer.issuer,
           audience: config.clientID,
           clockTolerance: config.clockTolerance,
+          requiredClaims: ['iat'],
         });
 
         verifiedToken = payload;
@@ -495,6 +515,11 @@ export class ResponseContext {
           throw new Error('Invalid logout token: missing sid or sub claim');
         }
 
+        // a nonce is prohibited, so that an id token cannot be used as logout token
+        if ('nonce' in verifiedToken) {
+          throw new Error('Invalid logout token: unexpected nonce claim');
+        }
+
         debug('Logout token verified successfully');
       } catch (/** @type {any} */ verificationError) {
         debug('Logout token verification failed: %s', verificationError.message);
@@ -508,7 +533,7 @@ export class ResponseContext {
       const onToken = this.backchannelLogoutOptions?.onLogoutToken || onLogoutToken;
       try {
         await onToken(verifiedToken, config);
-        res.status(204).send();
+        res.status(200).send();
       } catch (/** @type {any} */ e) {
         debug('req.oidc.backchannelLogout() failed with: %s', e.message);
         res.status(400).json({

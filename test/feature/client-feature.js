@@ -1,4 +1,4 @@
-import { randomUUID, subtle, KeyObject, createHash } from 'node:crypto';
+import { randomUUID, subtle, KeyObject, createHash, generateKeyPairSync } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { mock } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
@@ -550,8 +550,44 @@ Feature('OpenID client', () => {
       });
 
       Then('the issuer accepted the user agent when its keys were fetched', () => {
-        expect(response.statusCode, response.text).to.equal(204);
+        expect(response.statusCode, response.text).to.equal(200);
       });
+    });
+  });
+
+  Scenario('issuer is only reachable with a custom fetch', () => {
+    const issuer = 'https://proxied.example.local';
+    const requested = [];
+    /** @type {request.Agent} */
+    let agent;
+    Given('an app with a custom fetch', () => {
+      const metadata = {
+        issuer,
+        authorization_endpoint: `${issuer}/authorize`,
+        token_endpoint: `${issuer}/oauth/token`,
+        jwks_uri: `${issuer}/jwks`,
+      };
+      agent = createAgent({
+        issuerBaseURL: issuer,
+        backchannelLogout: { store: new CustomStore() },
+        customFetch(url) {
+          const { pathname } = new URL(String(url));
+          requested.push(pathname);
+          return Promise.resolve(Response.json(pathname === '/jwks' ? jwks : metadata));
+        },
+      });
+    });
+
+    /** @type {import('supertest').Response} */
+    let response;
+    When('the issuer logs out a user', async () => {
+      const logoutToken = await makeProperLogoutToken({ payload: { iss: issuer, sub: '__test_sub__' } });
+      response = await agent.post('/backchannel-logout').type('form').send({ logout_token: logoutToken });
+    });
+
+    Then('both the discovery document and the keys are requested with the custom fetch', () => {
+      expect(response.statusCode, response.text).to.equal(200);
+      expect(requested).to.deep.equal(['/.well-known/openid-configuration', '/jwks']);
     });
   });
 
@@ -701,6 +737,59 @@ Feature('OpenID client', () => {
     Then('the issuer error is passed to the error handler', () => {
       expect(response.statusCode, response.text).to.equal(400);
       expect(response.body.err).to.include({ error: 'invalid_request', error_description: 'Unknown redirect uri' });
+    });
+  });
+
+  /** @type {[string, string, (key: KeyObject) => any][]} */
+  const signingKeys = [
+    ['RSA JWK', 'RS256', (key) => key.export({ format: 'jwk' })],
+    ['RSA JWK with key id and algorithm', 'PS256', (key) => ({ ...key.export({ format: 'jwk' }), kid: 'my-key', alg: 'PS256' })],
+    ['RSA KeyObject', 'RS256', (key) => key],
+    ['P-256 JWK', 'ES256', (key) => key.export({ format: 'jwk' })],
+    ['P-384 KeyObject', 'ES384', (key) => key],
+    ['Ed25519 KeyObject', 'Ed25519', (key) => key],
+  ];
+  signingKeys.forEach(([description, alg, toSigningKey]) => {
+    Scenario(`Client JWT authentication with ${description}`, () => {
+      const issuer = 'https://jwtkeys.example.local';
+      before(() => {
+        setupDiscovery(issuer);
+      });
+
+      let keyPair;
+      let signingKey;
+      /** @type {request.Agent} */
+      let agent;
+      Given('an app is setup with the key', () => {
+        keyPair = generateTestKeyPair(alg);
+        signingKey = toSigningKey(keyPair.privateKey);
+        agent = createAgent({ issuerBaseURL: issuer, clientAssertionSigningKey: signingKey });
+      });
+
+      let assertion;
+      When('user logs in', async () => {
+        const { searchParams } = new URL((await agent.get('/login').expect(302)).get('location'));
+        nock(issuer)
+          .post('/oauth/token', (body) => {
+            assertion = body.client_assertion;
+            return true;
+          })
+          .reply(200, {
+            id_token: await makeIdToken({ iss: issuer, nonce: searchParams.get('nonce') }),
+            access_token: randomUUID(),
+            token_type: 'Bearer',
+          });
+        await agent
+          .get('/callback')
+          .query({ code: randomUUID(), state: searchParams.get('state') })
+          .expect(302);
+      });
+
+      Then('the client assertion is signed with the key', async () => {
+        const { protectedHeader } = await jwtVerify(assertion, keyPair.publicKey);
+        expect(protectedHeader.alg).to.equal(alg);
+        expect(protectedHeader.kid).to.equal(signingKey.kid);
+      });
     });
   });
 
@@ -1002,4 +1091,20 @@ async function completeLogin(agent, issuer, claims) {
     });
 
   return agent.get('/callback').query({ code: randomUUID(), state: searchParams.get('state') });
+}
+
+/**
+ * @param {string} alg
+ */
+function generateTestKeyPair(alg) {
+  switch (alg) {
+    case 'ES256':
+      return generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    case 'ES384':
+      return generateKeyPairSync('ec', { namedCurve: 'P-384' });
+    case 'Ed25519':
+      return generateKeyPairSync('ed25519');
+    default:
+      return generateKeyPairSync('rsa', { modulusLength: 2048 });
+  }
 }

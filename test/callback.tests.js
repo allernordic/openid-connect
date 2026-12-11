@@ -767,7 +767,7 @@ describe('callback response_mode: form_post', () => {
     });
 
     expect(response.statusCode, response.text).to.equal(400);
-    expect(response.body.err?.code).to.equal('OAUTH_INVALID_RESPONSE');
+    expect(response.body.err?.message).to.match(/state in the response does not match/);
   });
 
   it("should error when id_token can't be parsed (implicit and hybrid unsupported)", async () => {

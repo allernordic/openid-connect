@@ -4,6 +4,7 @@ import globals from 'globals';
 import scenarioGlobals from 'mocha-scenarios/globals';
 
 const rules = {
+  ...js.configs.recommended.rules,
   'dot-notation': [2, { allowKeywords: true }],
   'eol-last': 2,
   eqeqeq: 2,
@@ -89,7 +90,6 @@ const rules = {
 
 export default [
   {
-    ...js.configs.recommended,
     plugins: { perfectionist },
     languageOptions: {
       sourceType: 'module',

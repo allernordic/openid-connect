@@ -1,4 +1,5 @@
 import { AssertionError } from 'node:assert';
+import { isDeepStrictEqual } from 'node:util';
 
 import { parseCookie, stringifySetCookie } from 'cookie';
 
@@ -7,7 +8,9 @@ import {
   SESSION,
   SET_SESSION_COOKIE,
   SESSION_ID,
+  STORED_SESSION,
   STORED_SESSION_ID,
+  SESSION_ENDED,
   REGENERATED_SESSION_ID,
   MAX_COOKIE_SIZE,
 } from './constants.js';
@@ -363,6 +366,7 @@ export class CustomCookieStore extends DefaultCookieStore {
       req[STORED_SESSION_ID] = sessionData.sessionId;
       const storedSession = new StoredSession(sessionData.data, sessionData.header);
       storedSession.assertExpired(this.config.session.rollingDuration, Number(this.config.session.absoluteDuration));
+      req[STORED_SESSION] = { session: storedSession, data: structuredClone(storedSession.getSessionData()) };
       return storedSession;
     } catch (err) {
       if (err instanceof AssertionError) {
@@ -410,7 +414,8 @@ export class CustomCookieStore extends DefaultCookieStore {
   }
 
   /**
-   * Store session from request
+   * Store session from request. A session that was ended by another request in the meantime is not stored,
+   * and changes made by other requests are kept unless this request changed the session as well
    * @param {import('express').Request} req
    */
   async set(req) {
@@ -424,19 +429,47 @@ export class CustomCookieStore extends DefaultCookieStore {
     if (storedSessionId && (storedSessionId !== sessionId || !currentSessionData)) {
       await this.store.destroy(storedSessionId);
     }
-    if (currentSessionData) {
-      const { iat, uat } = session.getSessionHeaders();
-      const exp = this.calculateExp(iat, uat);
+    if (!currentSessionData) return;
 
-      await this.store.set(sessionId, {
-        header: { iat, uat, exp },
-        data: currentSessionData,
-        cookie: {
-          expires: exp * 1000,
-          maxAge: exp * 1000 - Date.now(),
-        },
-      });
+    let data = currentSessionData;
+    let { iat, uat } = session.getSessionHeaders();
+
+    // a login stores a new session even if the previous one has ended
+    const stored = req[STORED_SESSION];
+    if (sessionId === storedSessionId && session === stored.session) {
+      const latest = await this.#readStore(sessionId);
+      if (!latest?.data) {
+        debug('session was ended by another request, it is not stored');
+        req[SESSION_ENDED] = true;
+        return;
+      }
+      if (isDeepStrictEqual(currentSessionData, stored.data)) {
+        data = latest.data;
+        iat = latest.header.iat;
+        uat = Math.max(uat, latest.header.uat);
+      }
     }
+
+    const exp = this.calculateExp(iat, uat);
+    await this.store.set(sessionId, {
+      header: { iat, uat, exp },
+      data,
+      cookie: {
+        expires: exp * 1000,
+        maxAge: exp * 1000 - Date.now(),
+      },
+    });
+  }
+
+  /**
+   * Set or clear the session cookie. The cookie is left alone if another request ended the session,
+   * since the browser may already have the cookie of a new session
+   * @param {import('express').Request} req
+   * @param {import('express').Response} res
+   */
+  setCookie(req, res) {
+    if (req[SESSION_ENDED]) return;
+    super.setCookie(req, res);
   }
 
   /**
@@ -451,6 +484,7 @@ export class CustomCookieStore extends DefaultCookieStore {
       return;
     }
 
+    session.headers.uat = epoch();
     const sessionId = req[SESSION_ID];
     const sessionName = this.sessionName;
     const regenSessionId = req[REGENERATED_SESSION_ID];

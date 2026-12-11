@@ -2,6 +2,13 @@ import { Session } from '../../src/session.js';
 
 describe('session', () => {
   describe('getClaims()', () => {
+    it('getSessionHeaders() defaults to now for a session that has not been stored', () => {
+      const { iat, uat } = new Session({}, {}).getSessionHeaders();
+
+      expect(uat).to.be.closeTo(Math.floor(Date.now() / 1000), 1);
+      expect(iat).to.equal(uat);
+    });
+
     it('lazily decodes claims from id_token when not already cached', () => {
       const session = new Session({ id_token: makeUnsignedJwt({ sub: '__sub__', sid: '__sid__' }) }, { iat: 1 });
 

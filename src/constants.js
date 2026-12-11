@@ -8,6 +8,14 @@ export const SESSION_ID = Symbol('session_id');
  */
 export const STORED_SESSION_ID = Symbol('stored_session_id');
 /**
+ * Session that was read from the custom store and a copy of its data at that time, if any
+ */
+export const STORED_SESSION = Symbol('stored_session');
+/**
+ * Set when another request ended the session while this one was handled
+ */
+export const SESSION_ENDED = Symbol('session_ended');
+/**
  * Session store api pointer
  */
 export const SESSION_STORE = Symbol('session store');

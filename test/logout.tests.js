@@ -257,7 +257,9 @@ describe('logout route', () => {
 
     const response = await request(server).get('/logout');
     expect(response.statusCode, response.text).to.equal(302);
-    expect(response.headers.location).to.equal('https://op.example.com/session/end?post_logout_redirect_uri=http%3A%2F%2Fexample.org%2F');
+    expect(response.headers.location).to.equal(
+      'https://op.example.com/session/end?post_logout_redirect_uri=http%3A%2F%2Fexample.org%2F&client_id=__test_client_id__'
+    );
   });
 
   it('should pass per request logout params when not authenticated', async () => {

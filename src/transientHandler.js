@@ -58,33 +58,34 @@ export class TransientCookieHandler {
   }
 
   /**
-   * Get a cookie value then delete it.
+   * Get the verified value of the transaction cookie
    *
-   * @param {string} cookieName Cookie name
    * @param {import('express').Request} req Express Request object.
-   * @param {import('express').Response} res Express Response object.
    *
-   * @return {Promise<string|undefined>} Cookie value or undefined if cookie was not found.
+   * @return {Promise<string|undefined>} Cookie value or undefined if the cookie was not found or is invalid.
    */
-  async getOnce(cookieName, req, res) {
-    if (!req[COOKIES]) {
-      return undefined;
-    }
+  async getTransactionCookie(req) {
+    const cookies = req[COOKIES];
+    if (!cookies) return undefined;
 
+    const cookieName = this.#config.transactionCookie.name;
+    const value = await verifyCookie(cookieName, cookies[cookieName], this.signingKeyStore);
+    if (value || !this.legacySameSiteCookie) return value;
+
+    const fallbackName = `_${cookieName}`;
+    return verifyCookie(fallbackName, cookies[fallbackName], this.signingKeyStore);
+  }
+
+  /**
+   * Clear the transaction cookie from the browser
+   *
+   * @param {import('express').Response} res Express Response object.
+   */
+  clearTransactionCookie(res) {
     const { secure, sameSite } = this.sessionCookieConfig;
-
-    let value = await verifyCookie(cookieName, req[COOKIES][cookieName], this.signingKeyStore);
+    const cookieName = this.#config.transactionCookie.name;
     this.deleteCookie(cookieName, res, { secure, sameSite });
-
-    if (this.legacySameSiteCookie) {
-      const fallbackKey = `_${cookieName}`;
-      if (!value) {
-        value = await verifyCookie(fallbackKey, req[COOKIES][fallbackKey], this.signingKeyStore);
-      }
-      this.deleteCookie(fallbackKey, res);
-    }
-
-    return value;
+    if (this.legacySameSiteCookie) this.deleteCookie(`_${cookieName}`, res);
   }
 
   /**

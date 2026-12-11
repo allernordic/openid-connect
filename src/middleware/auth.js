@@ -24,7 +24,7 @@ const debug = Debug('');
  */
 export function auth(params) {
   const config = getConfig(params);
-  debug('configuration object processed, resulting configuration: %O', config);
+  debug('configuration object processed, resulting configuration: %O', redact(config));
   const router = express.Router();
   const transient = new TransientCookieHandler(config);
 
@@ -139,6 +139,22 @@ function backchannelIsLoggedOutMiddleware(config, router) {
  * @constructor
  */
 auth.Store = Store;
+
+/**
+ * Get a copy of the configuration that is safe to log
+ * @param {import('types').ConfigParams} config
+ */
+function redact(config) {
+  const copy = /** @type {Record<string, any>} */ ({ ...config });
+  for (const name of ['secret', 'clientSecret', 'clientAssertionSigningKey']) {
+    if (copy[name]) copy[name] = '[redacted]';
+  }
+  // a store may hold the credentials of its database client
+  for (const name of ['session', 'backchannelLogout']) {
+    if (copy[name]?.store) copy[name] = { ...copy[name], store: '[redacted]' };
+  }
+  return copy;
+}
 
 /**
  * Ensure a route path starts with a slash

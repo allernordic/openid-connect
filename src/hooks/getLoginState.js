@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+
 import { Debug } from '../debug.js';
 
 const debug = Debug('getLoginState');
@@ -15,12 +17,12 @@ export function defaultState(req, options) {
 }
 
 /**
- * Encode login state as the authorization request `state` parameter
+ * Encode login state as the authorization request `state` parameter. The parameter is unique for every login
  * @param {any} stateObject
  */
 export function encodeState(stateObject = {}) {
   const { nonce, code_verifier, max_age, ...filteredState } = stateObject;
-  return Buffer.from(JSON.stringify(filteredState)).toString('base64url');
+  return Buffer.from(JSON.stringify({ ...filteredState, $id: randomBytes(16).toString('base64url') })).toString('base64url');
 }
 
 /**
@@ -30,7 +32,8 @@ export function encodeState(stateObject = {}) {
 export function decodeState(stateValue) {
   try {
     // @ts-ignore
-    return JSON.parse(Buffer.from(stateValue, 'base64'));
+    const { $id, ...state } = JSON.parse(Buffer.from(stateValue, 'base64'));
+    return state;
   } catch {
     return false;
   }

@@ -2,8 +2,8 @@
 
 Express middleware for apps using OpenID connect.
 
-[![Build](https://github.com/allermedia/openid-connect/actions/workflows/build.yaml/badge.svg)](https://github.com/allermedia/openid-connect/actions/workflows/build.yaml)
-[![Build Windows](https://github.com/allermedia/openid-connect/actions/workflows/build-windows.yaml/badge.svg)](https://github.com/allermedia/openid-connect/actions/workflows/build-windows.yaml)
+[![Build](https://github.com/allernordic/openid-connect/actions/workflows/build.yaml/badge.svg)](https://github.com/allernordic/openid-connect/actions/workflows/build.yaml)
+[![Build Windows](https://github.com/allernordic/openid-connect/actions/workflows/build-windows.yaml/badge.svg)](https://github.com/allernordic/openid-connect/actions/workflows/build-windows.yaml)
 
 Inspired and borrowed from [express-openid-connect](https://www.npmjs.com/package/express-openid-connect).
 
@@ -59,7 +59,7 @@ app.use(
   })
 );
 
-app.get('/protected', requiresAuth, (req, res) => {
+app.get('/protected', requiresAuth(), (req, res) => {
   res.send('plus content');
 });
 ```
@@ -71,7 +71,7 @@ app.get('/protected', requiresAuth, (req, res) => {
 | `routes` option      | Default               | Method    | Behaviour                                                                              |
 | -------------------- | --------------------- | --------- | -------------------------------------------------------------------------------------- |
 | `login`              | `/login`              | GET       | Redirects to the issuer, returns to `/` after login                                    |
-| `logout`             | `/logout`             | GET       | Clears the session and redirects to the issuer end-session endpoint                    |
+| `logout`             | `/logout`             | GET       | Clears the session, also at the issuer with `idpLogout`, and redirects                 |
 | `callback`           | `/callback`           | GET, POST | Completes the login. POST serves `response_mode: 'form_post'`                          |
 | `backchannelLogout`  | `/backchannel-logout` | POST      | Receives issuer logout tokens. Only mounted when `backchannelLogout` is configured     |
 | `postLogoutRedirect` | `''`                  |           | Not a route. The `post_logout_redirect_uri` sent on logout unless `returnTo` is passed |
@@ -115,8 +115,8 @@ All options are validated with a schema when `auth()` is called; an invalid or m
 - `issuerBaseURL` **required**: issuer URL without trailing slash. Discovery is fetched from `<issuerBaseURL>/.well-known/openid-configuration`
 - `clientSecret`: required for the `client_secret_*` auth methods and for `HS*` id token algorithms
 - `clientAuthMethod`: `private_key_jwt` when `clientAssertionSigningKey` is set, else `client_secret_basic` when `clientSecret` is set, else `none`. Also accepts `client_secret_post` and `client_secret_jwt`. `none` is not allowed with pushed authorization requests
-- `clientAssertionSigningKey`: private key for `private_key_jwt`: PEM string or `Buffer`, JWK object, `KeyObject`, or `CryptoKey`
-- `clientAssertionSigningAlg`: algorithm for the client assertion JWT, sent as `token_endpoint_auth_signing_alg`. Defaults to `RS256` when `clientAssertionSigningKey` is a PEM string or `Buffer`, otherwise `openid-client` derives it from the key, or uses `HS256` for `client_secret_jwt`
+- `clientAssertionSigningKey`: private key for `private_key_jwt`: PEM string or `Buffer`, JWK object, `KeyObject`, or `CryptoKey`. The `kid` of a JWK is sent in the assertion header
+- `clientAssertionSigningAlg`: algorithm for the client assertion JWT, sent as `token_endpoint_auth_signing_alg`. Defaults to `RS256` when `clientAssertionSigningKey` is a PEM string or `Buffer`, otherwise to the `alg` of a JWK or what suits the key, and to `HS256` for `client_secret_jwt`
 - `idTokenSigningAlg`: expected id token algorithm, default `RS256`. `none` is rejected
 - `clockTolerance`: clock skew tolerance in seconds for token verification, default `60`
 - `pushedAuthorizationRequests`: send a pushed authorization request to the issuer before redirecting the user, default `false`. Requires client authentication, i.e. a `clientSecret` or `clientAssertionSigningKey`
@@ -145,7 +145,7 @@ All options are validated with a schema when `auth()` is called; an invalid or m
   - `rolling`: extend the session on every request, default `true`. `false` gives an absolute session that ends a fixed time after login
   - `rollingDuration`: idle time in seconds before the user is logged out, default `86400` (1 day). Must be `false` when `rolling` is `false`
   - `absoluteDuration`: seconds after login when the user is logged out regardless of activity, default `604800` (7 days). `false` disables it, but only when `rolling` is `true`
-  - `store`: custom session store with `get`, `set` and `destroy`. Callback based express-session stores and promise based stores both work. The cookie then only holds the session id. An error from the store is passed to `next()`
+  - `store`: custom session store with `get`, `set` and `destroy`. Callback based express-session stores and promise based stores both work. The cookie then only holds the session id. An error from the store is passed to `next()`. The entry is read again when the response ends: a session that another request ended stays ended, and a request that did not change the session keeps what other requests stored. If two requests change the session at the same time the last one wins
   - `genid`: `(req) => string` generating the session id for a custom store, default 16 random bytes as hex. Use a cryptographically strong value or enable `signSessionStoreCookie`. A login always gets a new id unless the same user is already logged in
   - `signSessionStoreCookie`: HMAC sign the session id cookie used with a custom store, default `false`
   - `requireSignedSessionStoreCookie`: reject unsigned session id cookies, defaults to `signSessionStoreCookie`. Set to `false` temporarily when turning on signing, so existing sessions can roll over
@@ -156,7 +156,7 @@ All options are validated with a schema when `auth()` is called; an invalid or m
     - `httpOnly`: hide the cookie from client side scripts, default `true`
     - `sameSite`: `lax`, `strict` or `none`, default `Lax`. With `none` you need your own CSRF protection
     - `secure`: default `true` for an `https` or `'autodetect'` `baseURL`. Must be `false` for an `http` `baseURL`, since secure cookies are not sent over plain http. Setting it to `false` over https or with `'autodetect'` logs a warning. Autodetect does not derive it from the request, so a misconfigured `trust proxy` cannot strip `Secure`; serving autodetect over plain http (other than `localhost`, which browsers treat as secure) requires `secure: false`
-- `transactionCookie`: the short lived cookie that carries `state`, `nonce` and the PKCE verifier between the login redirect and the callback. It is signed with `secret`. A callback without it is rejected with a 400 error, or redirected to `baseURL` when the user is already logged in, so a login has to start in this app and in the same browser
+- `transactionCookie`: the short lived cookie that carries `state`, `nonce` and the PKCE verifier between the login redirect and the callback. It is signed with `secret`. A callback without it is rejected with a 400 error, or redirected to `baseURL` when the user is already logged in, so a login has to start in this app and in the same browser. There is one transaction per browser: when a login is started in two tabs only the last one can be completed, the other gets a 400 error
   - `name`: cookie name, default `auth_verification`
   - `sameSite`: `Lax`, `Strict` or `None`, defaults to `session.cookie.sameSite`. `response_mode: 'form_post'` forces `None` on this cookie
 - `backchannelLogout`: default `false`. `true` enables the `POST /backchannel-logout` route with the default hooks, an object configures them. Enabling it requires a `backchannelLogout.store`, or a `session.store` to reuse, or custom `isLoggedOut` and `onLogoutToken` hooks
@@ -169,7 +169,7 @@ All options are validated with a schema when `auth()` is called; an invalid or m
 - `httpTimeout`: timeout in milliseconds for requests to the issuer, default `5000`, at least `500`
 - `httpUserAgent`: `User-Agent` header for requests to the issuer
 - `allowInsecureRequests`: allow an `http` issuer, for local development, default `false`
-- `customFetch`: custom `fetch` implementation handed to `openid-client`, e.g. for a proxy or for testing, default `globalThis.fetch`
+- `customFetch`: custom `fetch` implementation for requests to the issuer, e.g. for a proxy or for testing, default `globalThis.fetch`
 
 ### `requiresAuth([requiresLoginCheck], [options])`
 
@@ -229,7 +229,7 @@ Error with `statusCode: 400` passed to `next()` when the issuer calls back with 
 
 ### `OpenIDConnectBadRequest`
 
-Error with `statusCode: 400` raised when a request cannot be completed: passed to `next()` by a callback without the transaction cookie, without a code, or with an OAuth error whose `state` does not match. Also thrown by `req.oidc.fetchUserInfo()` without an access token and by `req.oidc.accessToken.refresh()` without a refresh token, or when the issuer returns an id token for another user.
+Error with `statusCode: 400` raised when a request cannot be completed: passed to `next()` by a callback without the transaction cookie, without a code, or with a `state` that does not match. Also thrown by `req.oidc.fetchUserInfo()` without an access token and by `req.oidc.accessToken.refresh()` without a refresh token, or when the issuer returns an id token for another user.
 
 ### `Store`
 

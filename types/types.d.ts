@@ -676,7 +676,7 @@ interface ConfigParams {
   allowInsecureRequests?: boolean;
 
   /**
-   * Custom fetch method to pe passed to OpenID client
+   * Custom fetch method for requests to the issuer
    */
   customFetch?: (...args: Parameters<typeof globalThis.fetch>) => ReturnType<typeof globalThis.fetch>;
 }

@@ -130,7 +130,7 @@ Feature('Backchannel logout', () => {
         .set('content-type', 'application/x-www-form-urlencoded')
         .send(new URLSearchParams({ logout_token: await makeLogoutToken({ sid: sessionId, sub: userSubject }) }).toString());
 
-      expect(response.statusCode, response.text).to.equal(204);
+      expect(response.statusCode, response.text).to.equal(200);
     });
 
     Then('then session is not set on first device', async () => {
@@ -309,7 +309,7 @@ Feature('Backchannel logout', () => {
     });
 
     Then('the token is accepted', () => {
-      expect(response.statusCode, response.text).to.equal(204);
+      expect(response.statusCode, response.text).to.equal(200);
     });
 
     When('openid server calls backchannel logout on the app without clock tolerance', async () => {
@@ -322,6 +322,27 @@ Feature('Backchannel logout', () => {
     Then('bad request is returned', () => {
       expect(response.statusCode, response.text).to.equal(400);
       expect(response.body).to.have.property('error', 'invalid_token');
+    });
+  });
+
+  [
+    ['has a nonce', { nonce: randomUUID() }],
+    ['lacks the time it was issued', { iat: undefined }],
+  ].forEach(([description, claims]) => {
+    Scenario(`logout token ${description}`, () => {
+      /** @type {import('supertest').Response} */
+      let response;
+      When('openid server calls backchannel logout', async () => {
+        response = await request(app)
+          .post('/backchannel-logout')
+          .type('form')
+          .send({ logout_token: await makeProperLogoutToken({ payload: { sid: randomUUID(), .../** @type {any} */ (claims) } }) });
+      });
+
+      Then('bad request is returned', () => {
+        expect(response.statusCode, response.text).to.equal(400);
+        expect(response.body).to.have.property('error', 'invalid_token');
+      });
     });
   });
 
@@ -532,7 +553,7 @@ async function logoutByIssuer(app, claims) {
     .post('/backchannel-logout')
     .type('form')
     .send({ logout_token: await makeProperLogoutToken({ payload: claims }) })
-    .expect(204);
+    .expect(200);
 }
 
 /**

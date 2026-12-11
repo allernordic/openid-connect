@@ -1,4 +1,6 @@
-import { importPKCS8 } from 'jose';
+import { isCryptoKey, isKeyObject } from 'node:util/types';
+
+import { importJWK, importPKCS8 } from 'jose';
 import {
   discovery,
   buildAuthorizationUrl,
@@ -23,6 +25,9 @@ import { OpenIDConnectError, OpenIDConnectBadRequest } from './errors.js';
 
 const debug = Debug('client');
 
+/** @type {Record<string, string>} */
+const ALG_BY_CURVE = { 'P-256': 'ES256', 'P-384': 'ES384', 'P-521': 'ES512', Ed25519: 'EdDSA' };
+
 export class OpenIDConnectClient {
   /**
    * @param {import('types').ConfigParams} config
@@ -41,7 +46,7 @@ export class OpenIDConnectClient {
   }
 
   /**
-   * Auth callback
+   * Exchange the callback parameters for tokens. The caller must have verified the `state` of an error response
    * @param {string} redirectUri
    * @param {Record<string, any>} params
    * @param {import('types').AuthorizationParameters & {max_age?: number, code_verifier?: string}} checks
@@ -53,9 +58,6 @@ export class OpenIDConnectClient {
 
     const error = callbackParams.get('error');
     if (error) {
-      if (callbackParams.get('state') !== checks?.state) {
-        throw new OpenIDConnectBadRequest('The state in the error response does not match the login transaction');
-      }
       throw new OpenIDConnectError(error, callbackParams.get('error_description'), callbackParams.get('error_uri'));
     }
 
@@ -141,6 +143,11 @@ export class OpenIDConnectClient {
         parsedUrl.searchParams.set(key, value);
       }
 
+      // without an id token the issuer needs the client id to accept the post logout redirect uri
+      if (!params.id_token_hint && !('client_id' in params)) {
+        parsedUrl.searchParams.set('client_id', this.client_id);
+      }
+
       return parsedUrl.toString();
     } else {
       throw new Error('End session endpoint not supported by the issuer');
@@ -191,17 +198,7 @@ async function createClient(config) {
 
   switch (clientAuthMethod) {
     case 'private_key_jwt': {
-      const privateKey = config.clientAssertionSigningKey;
-
-      if (privateKey && (typeof privateKey === 'string' || Buffer.isBuffer(privateKey))) {
-        const cryptoKey = await importPKCS8(privateKey.toString('utf-8'), config.clientAssertionSigningAlg || 'RS256', {
-          extractable: true,
-        });
-        clientAuthentication = PrivateKeyJwt(cryptoKey);
-      } else if (privateKey && typeof privateKey === 'object') {
-        // @ts-ignore
-        clientAuthentication = PrivateKeyJwt({ key: privateKey });
-      }
+      clientAuthentication = PrivateKeyJwt(await getClientAssertionKey(config));
       break;
     }
     case 'client_secret_jwt': {
@@ -252,6 +249,25 @@ async function createClient(config) {
   const client = new OpenIDConnectClient(config, serverMetadata, configuration);
 
   return { client, issuer: serverMetadata };
+}
+
+/**
+ * Get the private key that signs client assertions, with its key id if it has one
+ * @param {import('types').ConfigParams} config
+ * @returns {Promise<import('openid-client').PrivateKey>}
+ */
+async function getClientAssertionKey(config) {
+  const privateKey = /** @type {any} */ (config.clientAssertionSigningKey);
+  const alg = config.clientAssertionSigningAlg;
+
+  if (typeof privateKey === 'string' || Buffer.isBuffer(privateKey)) {
+    return { key: await importPKCS8(privateKey.toString('utf-8'), alg || 'RS256', { extractable: true }) };
+  }
+  if (isCryptoKey(privateKey)) return { key: privateKey };
+
+  const jwk = isKeyObject(privateKey) ? privateKey.export({ format: 'jwk' }) : privateKey;
+  const key = /** @type {import('openid-client').CryptoKey} */ (await importJWK(jwk, alg || jwk.alg || ALG_BY_CURVE[jwk.crv] || 'RS256'));
+  return { key, kid: jwk.kid };
 }
 
 /**

@@ -298,6 +298,18 @@ describe('auth', () => {
     expect(decodedState.customProp).to.equal('__test_custom_prop__');
   });
 
+  it('should use a unique state for every login that decodes to the login state only', async () => {
+    const server = createApp(auth(defaultConfig));
+    const states = [];
+    for (let i = 0; i < 2; i++) {
+      const res = await request(server).get('/login').expect(302);
+      states.push(new URL(res.headers.location).searchParams.get('state'));
+    }
+
+    expect(states[0]).to.not.equal(states[1]);
+    expect(states.map(decodeState)).to.deep.equal([{ returnTo: '/' }, { returnTo: '/' }]);
+  });
+
   it('should use PKCE when response_type includes code', async () => {
     const server = createApp(
       auth({

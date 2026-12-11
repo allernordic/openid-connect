@@ -17,12 +17,9 @@ describe('back-channel logout', () => {
   });
   after(nock.cleanAll);
 
-  /** @type {any} */
-  let client;
   let store;
   let config;
   beforeEach(() => {
-    // ({ client, store } = getRedisStore());
     store = new CustomStore();
     config = {
       clientID: '__test_client_id__',
@@ -35,13 +32,6 @@ describe('back-channel logout', () => {
         isInsecure: true,
       },
     };
-  });
-
-  afterEach(async () => {
-    if (client) {
-      await new Promise((resolve) => client.flushall(resolve));
-      await new Promise((resolve) => client.quit(resolve));
-    }
   });
 
   it('isLoggedOut hook throws if id token claims lack both sid and sub', async () => {
@@ -99,7 +89,7 @@ describe('back-channel logout', () => {
         }).toString()
       );
 
-    expect(res.statusCode, res.text).to.equal(204);
+    expect(res.statusCode, res.text).to.equal(200);
     const payload = await store.get('https://op.example.com/|foo');
     expect(payload).to.be.ok;
   });
@@ -119,7 +109,7 @@ describe('back-channel logout', () => {
         }).toString()
       );
 
-    expect(res.statusCode, res.text).to.equal(204);
+    expect(res.statusCode, res.text).to.equal(200);
     const payload = await store.get('https://op.example.com/|foo');
     expect(payload).to.be.ok;
   });
@@ -143,7 +133,7 @@ describe('back-channel logout', () => {
       .set('content-type', 'application/x-www-form-urlencoded')
       .send(new URLSearchParams({ logout_token: await makeLogoutToken({ sid: 'foo' }) }).toString());
 
-    expect(res.statusCode, res.text).to.equal(204);
+    expect(res.statusCode, res.text).to.equal(200);
     const { cookie } = await store.get('https://op.example.com/|foo');
     expect(cookie.maxAge).to.equal(999 * 1000);
     const ttl = await store.ttl('https://op.example.com/|foo');
@@ -162,7 +152,7 @@ describe('back-channel logout', () => {
         }).toString()
       );
 
-    expect(res.statusCode, res.text).to.equal(204);
+    expect(res.statusCode, res.text).to.equal(200);
     const { cookie } = await store.get('https://op.example.com/|foo');
     expect(cookie.maxAge).to.equal(999 * 1000);
     const ttl = await store.ttl('https://op.example.com/|foo');
@@ -177,7 +167,7 @@ describe('back-channel logout', () => {
       .type('form')
       .send({ logout_token: await makeLogoutToken({ sid: 'foo' }) });
 
-    expect(res.statusCode, res.text).to.equal(204);
+    expect(res.statusCode, res.text).to.equal(200);
     const { cookie } = await store.get('https://op.example.com/|foo');
     expect(cookie.maxAge).to.equal(999 * 1000);
     expect(await store.ttl('https://op.example.com/|foo')).to.be.approximately(999, 5);
@@ -226,7 +216,7 @@ describe('back-channel logout', () => {
         }).toString()
       );
 
-    expect(res.statusCode, res.text).to.equal(204);
+    expect(res.statusCode, res.text).to.equal(200);
     const payload = await store.get('https://op.example.com/|__foo_sid__');
     expect(payload).to.be.ok;
 
@@ -256,7 +246,7 @@ describe('back-channel logout', () => {
         }).toString()
       );
 
-    expect(res.statusCode, res.text).to.equal(204);
+    expect(res.statusCode, res.text).to.equal(200);
     const payload = await store.get('https://op.example.com/|__foo_sub__');
     expect(payload).to.be.ok;
 

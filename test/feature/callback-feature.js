@@ -136,6 +136,63 @@ import { setupDiscovery } from '../helpers/openid-helper.js';
       });
     });
 
+    Scenario('user starts to log in in two tabs', () => {
+      /** @type {request.Agent} */
+      let agent;
+      let tab1;
+      let tab2;
+      Given('a user that has started to log in in two tabs', async () => {
+        agent = createAgent();
+        tab1 = await startLogin(agent);
+        tab2 = await startLogin(agent);
+      });
+
+      /** @type {import('supertest').Response} */
+      let response;
+      When('user completes the login that was started first', async () => {
+        response = await agent.get('/callback').query({ code: randomUUID(), state: tab1.state });
+      });
+
+      Then('bad request is returned', () => {
+        expect(response.statusCode, response.text).to.equal(400);
+        expect(response.body.err.message).to.match(/state in the response does not match/);
+      });
+
+      When('user completes the other login', async () => {
+        await setupToken({ sub: 'user-1', nonce: tab2.nonce });
+        response = await agent.get('/callback').query({ code: randomUUID(), state: tab2.state });
+      });
+
+      Then('user is logged in', async () => {
+        expect(response.statusCode, response.text).to.equal(302);
+        expect(await currentUser(agent)).to.equal('user-1');
+      });
+    });
+
+    Scenario('responses that set login cookies', () => {
+      /** @type {request.Agent} */
+      let agent;
+      /** @type {import('supertest').Response} */
+      let response;
+      When('user is redirected to the issuer', async () => {
+        agent = createAgent();
+        response = await agent.get('/login').expect(302);
+      });
+
+      Then('the response must not be cached', () => {
+        expect(response.get('cache-control')).to.equal('no-store');
+      });
+
+      When('user is redirected back', async () => {
+        response = await completeLogin(agent, 'user-1');
+      });
+
+      Then('the response must not be cached either', () => {
+        expect(response.statusCode, response.text).to.equal(302);
+        expect(response.get('cache-control')).to.equal('no-store');
+      });
+    });
+
     Scenario('transaction cookie is tampered with', () => {
       /** @type {import('supertest').Response} */
       let response;

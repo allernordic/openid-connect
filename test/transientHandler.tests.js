@@ -119,9 +119,9 @@ describe('transientHandler', () => {
     });
   });
 
-  describe('getOnce()', () => {
+  describe('getTransactionCookie() and clearTransactionCookie()', () => {
     it('should return undefined if there are no cookies', async () => {
-      expect(await transientHandler.getOnce('test_key', reqWithCookies(), res)).to.be.undefined;
+      expect(await transientHandler.getTransactionCookie(reqWithCookies())).to.be.undefined;
     });
 
     it('should return main value and delete both cookies by default', async () => {
@@ -131,7 +131,8 @@ describe('transientHandler', () => {
         [`_${defaultConfig.transactionCookie.name}`]: `foo.${signature}`,
       };
       const req = reqWithCookies(cookies);
-      const value = await transientHandler.getOnce(defaultConfig.transactionCookie.name, req, res);
+      const value = await transientHandler.getTransactionCookie(req);
+      transientHandler.clearTransactionCookie(res);
 
       expect(value).to.equal('foo');
 
@@ -157,7 +158,8 @@ describe('transientHandler', () => {
         _test_key: `foo.${signature}`,
       };
       const req = reqWithCookies(cookies);
-      const value = await transientHandlerHttpsIframe.getOnce('test_key', req, res);
+      const value = await transientHandlerHttpsIframe.getTransactionCookie(req);
+      transientHandlerHttpsIframe.clearTransactionCookie(res);
 
       expect(value).to.equal('foo');
 
@@ -172,7 +174,8 @@ describe('transientHandler', () => {
         [defaultConfig.transactionCookie.name]: `foo.${generateSignature(defaultConfig.transactionCookie.name, 'foo')}`,
       };
       const req = reqWithCookies(cookies);
-      const value = await transientHandler.getOnce(defaultConfig.transactionCookie.name, req, res);
+      const value = await transientHandler.getTransactionCookie(req);
+      transientHandler.clearTransactionCookie(res);
 
       expect(value).to.equal('foo');
 
@@ -192,7 +195,8 @@ describe('transientHandler', () => {
         ...defaultConfig,
         legacySameSiteCookie: false,
       });
-      const value = await transientHandler.getOnce(defaultConfig.transactionCookie.name, req, res);
+      const value = await transientHandler.getTransactionCookie(req);
+      transientHandler.clearTransactionCookie(res);
 
       expect(value).to.equal('foo');
 
@@ -207,7 +211,8 @@ describe('transientHandler', () => {
         _test_key: 'foo.bar',
       };
       const req = reqWithCookies(cookies);
-      const value = await transientHandler.getOnce('test_key', req, res);
+      const value = await transientHandler.getTransactionCookie(req);
+      transientHandler.clearTransactionCookie(res);
 
       expect(value).to.be.undefined;
 

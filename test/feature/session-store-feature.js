@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { EventEmitter, once } from 'node:events';
+import { mock } from 'node:test';
 
 import { auth, requiresAuth } from '@aller/openid-connect';
 import nock from 'nock';
@@ -127,7 +129,7 @@ Feature('custom session store', () => {
         .post('/backchannel-logout')
         .type('form')
         .send({ logout_token: await makeProperLogoutToken({ payload: { sub: 'user-1' } }) })
-        .expect(204);
+        .expect(200);
     });
 
     When('a request presents the logout entry as session id', async () => {
@@ -140,6 +142,121 @@ Feature('custom session store', () => {
 
     And('user is still logged out', async () => {
       expect(await currentUser(app, cookie)).to.be.undefined;
+    });
+  });
+
+  Scenario('user is active for longer than the rolling duration', () => {
+    before(() => {
+      mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    });
+    after(() => {
+      mock.timers.reset();
+    });
+
+    /** @type {import('express').Application} */
+    let app;
+    let cookie;
+    Given('a user that is logged out after ten minutes of inactivity', async () => {
+      app = createStoreApp(new CustomStore(), { rollingDuration: 600 });
+      cookie = await login(app, 'user-1');
+    });
+
+    ['user visits after six minutes', 'again after another six minutes', 'and once more'].forEach((visit) => {
+      When(visit, () => {
+        mock.timers.tick(360 * 1000);
+      });
+
+      Then('user is still logged in', async () => {
+        expect(await currentUser(app, cookie)).to.equal('user-1');
+      });
+    });
+
+    When('user has been inactive for ten minutes', () => {
+      mock.timers.tick(600 * 1000);
+    });
+
+    Then('user is logged out', async () => {
+      expect(await currentUser(app, cookie)).to.be.undefined;
+    });
+  });
+
+  Scenario('tokens are refreshed while a slow request is handled', () => {
+    /** @type {ReturnType<typeof createSlowApp>} */
+    let slowApp;
+    let cookie;
+    Given('a logged in user with a slow request', async () => {
+      slowApp = createSlowApp();
+      cookie = await login(slowApp.app, 'user-1');
+      await slowApp.start(cookie);
+    });
+
+    When('another request refreshes the tokens', async () => {
+      nock(ISSUER)
+        .post('/oauth/token')
+        .reply(200, { access_token: 'new-access-token', refresh_token: 'new-refresh-token', token_type: 'Bearer' });
+      await request(slowApp.app).get('/refresh').set('cookie', cookie).expect(307);
+    });
+
+    And('the slow request completes', async () => {
+      await slowApp.complete();
+    });
+
+    Then('the session has the new tokens', async () => {
+      const { body } = await request(slowApp.app).get('/session').set('cookie', cookie).expect(200);
+      expect(body).to.include({ sub: 'user-1', access_token: 'new-access-token', refresh_token: 'new-refresh-token' });
+    });
+  });
+
+  [false, true].forEach((changeSession) => {
+    Scenario(`user logs out while a slow request that ${changeSession ? 'changes' : 'reads'} the session is handled`, () => {
+      /** @type {ReturnType<typeof createSlowApp>} */
+      let slowApp;
+      let cookie;
+      Given('a logged in user with a slow request', async () => {
+        slowApp = createSlowApp({ changeSession });
+        cookie = await login(slowApp.app, 'user-1');
+        await slowApp.start(cookie);
+      });
+
+      When('user logs out', async () => {
+        await request(slowApp.app).get('/logout').set('cookie', cookie).expect(302);
+      });
+
+      /** @type {import('supertest').Response} */
+      let response;
+      And('the slow request completes', async () => {
+        response = await slowApp.complete();
+      });
+
+      Then('the slow request succeeds without a session cookie', () => {
+        expect(response.statusCode, response.text).to.equal(200);
+        expect(response.get('set-cookie')).to.be.undefined;
+      });
+
+      And('user is still logged out', async () => {
+        expect(await currentUser(slowApp.app, cookie)).to.be.undefined;
+        expect(await slowApp.store.dbSize()).to.equal(0);
+      });
+    });
+  });
+
+  Scenario('a slow request changes the session', () => {
+    /** @type {ReturnType<typeof createSlowApp>} */
+    let slowApp;
+    let cookie;
+    Given('a logged in user', async () => {
+      slowApp = createSlowApp({ changeSession: true });
+      cookie = await login(slowApp.app, 'user-1');
+    });
+
+    When('the slow request completes', async () => {
+      await slowApp.start(cookie);
+      await slowApp.complete();
+    });
+
+    Then('the change is stored', async () => {
+      const { body } = await request(slowApp.app).get('/session').set('cookie', cookie).expect(200);
+      expect(body).to.deep.include({ sub: 'user-1', cart: ['added'] });
     });
   });
 
@@ -226,6 +343,51 @@ function createStoreApp(store, session) {
 }
 
 /**
+ * App with a custom store and a request that is pending until it is told to complete
+ * @param {{ changeSession?: boolean }} [options]
+ */
+function createSlowApp({ changeSession } = {}) {
+  const store = new CustomStore();
+  const events = new EventEmitter();
+
+  const router = auth({
+    secret: '__test_session_secret__',
+    clientID: '__test_client_id__',
+    baseURL: 'http://example.local',
+    issuerBaseURL: 'https://op.example.com',
+    authRequired: false,
+    session: { store },
+    afterCallback: (_req, _res, session) => ({ ...session, cart: [] }),
+  });
+  router.get('/slow', async (req, res) => {
+    events.emit('started');
+    await once(events, 'complete');
+    if (changeSession) req.appSession.cart.push('added');
+    res.json({});
+  });
+  const app = createApp(router);
+
+  /** @type {Promise<import('supertest').Response>} */
+  let pending;
+  return {
+    app,
+    store,
+    async start(cookie) {
+      const started = once(events, 'started');
+      pending = request(app)
+        .get('/slow')
+        .set('cookie', cookie)
+        .then((response) => response);
+      await started;
+    },
+    complete() {
+      events.emit('complete');
+      return pending;
+    },
+  };
+}
+
+/**
  * @param {import('express').Application} app
  * @param {string} sub
  * @param {string} [cookie] session cookie sent by the browser
@@ -241,6 +403,7 @@ async function login(app, sub, cookie) {
     .reply(200, {
       id_token: await makeIdToken({ sub, nonce: searchParams.get('nonce') }),
       access_token: randomUUID(),
+      refresh_token: randomUUID(),
       token_type: 'Bearer',
     });
 

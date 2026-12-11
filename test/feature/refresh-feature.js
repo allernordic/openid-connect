@@ -480,6 +480,47 @@ Feature('Refresh', () => {
     });
   });
 
+  Scenario('refreshed access token is refreshed again', () => {
+    before(() => {
+      setupDiscovery();
+    });
+
+    const responses = [];
+    /** @type {request.Agent} */
+    let agent;
+    Given('a user with tokens in an app with a callback hook', async () => {
+      const router = auth({
+        secret: '__test_session_secret__',
+        clientID: '__test_client_id__',
+        baseURL: 'http://example.local',
+        issuerBaseURL: 'https://op.example.com',
+        authRequired: false,
+        afterCallback(_req, res, session) {
+          responses.push(res);
+          return session;
+        },
+      });
+      router.get('/refresh-twice', async (req, res) => {
+        const accessToken = await req.oidc.accessToken.refresh();
+        await accessToken.refresh();
+        res.json({});
+      });
+      agent = request.agent(createApp(router));
+      await agent.post('/session').send({ access_token: 'access-token', refresh_token: 'refresh-token' }).expect(200);
+    });
+
+    When('tokens are refreshed twice', async () => {
+      nock('https://op.example.com').post('/oauth/token').twice().reply(200, { access_token: 'new-access-token', token_type: 'Bearer' });
+      await agent.get('/refresh-twice').expect(200);
+    });
+
+    Then('the hook gets the response both times', () => {
+      expect(responses).to.have.length(2);
+      expect(responses[0]).to.be.ok;
+      expect(responses[1]).to.equal(responses[0]);
+    });
+  });
+
   Scenario('issuer refreshes tokens with an id token for another user', () => {
     before(() => {
       setupDiscovery();

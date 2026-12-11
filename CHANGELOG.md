@@ -9,15 +9,27 @@
 - `claimCheck` rejects the request with a `TypeError` when the function returns a promise. The promise counted as a truthy value, so every logged in user was allowed
 - `claimIncludes` without values throws a `TypeError` at startup. It allowed every logged in user that had the claim
 - `req.oidc.accessToken.refresh()` throws an `OpenIDConnectBadRequest` if the issuer returns an id token for another user. The session was switched to that user
+- the `state` parameter is unique for every login. It only held the result of `getLoginState`, so it could be guessed and a crafted callback link could abort a login in progress
+- logout tokens with a `nonce` or without `iat` are rejected, as required by the back-channel logout specification
+- debug logs no longer contain `secret`, `clientSecret`, `clientAssertionSigningKey`, the session stores, or the id token at logout
 
 ### Fixes
 
+- `clientAssertionSigningKey` accepts a JWK or a `KeyObject`, as documented. Login failed with `"clientPrivateKey.key" must be a CryptoKey`. The `kid` of a JWK is sent in the client assertion
 - a failing `session.store` is passed to `next()`. It was treated as a missing session and the session cookie was cleared, so a short outage logged out every active user
 - if the issuer is unavailable when the discovery document expires the previous document is used, and discovery is attempted again after at most 30 seconds. With back-channel logout enabled every request from a logged in user failed
+- `session.rolling` works with a custom `session.store`. The time of the last activity was never updated, so users were logged out after `session.rollingDuration`, one day by default, even if they were active
+- with a custom `session.store` a slow request no longer overwrites changes made by other requests in the meantime, such as refreshed tokens, unless it changes the session as well. Nor does it bring back a session that has been logged out. The entry is read once more at the end of a request with a session
 - a session cookie that shrinks to fewer chunks no longer logs the user out
 - `res.oidc.logout()` passes errors to `next()`, as `res.oidc.login()` does. With Express 4 a failed discovery at `/logout` ended the process
 - errors from reading the session and from `backchannelLogout.isLoggedOut` are passed to `next()` with Express 4
 - `baseURL: 'autodetect'` keeps the port with Express 4
+- a callback with a `state` that does not match is answered with a 400 `OpenIDConnectBadRequest` instead of an error without status code. The login that was started last can still be completed, e.g. when the user has started to log in in two tabs
+- `customFetch` and `httpTimeout` apply to the key requests that verify logout tokens
+- logout at the issuer without an id token sends `client_id`, which issuers may require to accept the `post_logout_redirect_uri`
+- the access token returned by `refresh()` can be refreshed again with the response passed to `afterCallback`, it was `undefined`
+- login and callback responses are sent with `Cache-Control: no-store`
+- a successful back-channel logout is answered with 200 instead of 204, as required by the specification
 
 ## v2.1.0
 
