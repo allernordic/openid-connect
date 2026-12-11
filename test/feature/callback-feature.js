@@ -234,6 +234,134 @@ import { setupDiscovery } from '../helpers/openid-helper.js';
         expect(await currentUser(agent)).to.be.undefined;
       });
     });
+
+    ['user-1', 'user-2'].forEach((sub) => {
+      Scenario(`after callback hook rejects a silent login of ${sub} when user-1 is logged in`, () => {
+        let reject = false;
+        /** @type {request.Agent} */
+        let agent;
+        let session;
+        Given('a logged in user', async () => {
+          agent = createAgent({
+            afterCallback(_req, _res, newSession) {
+              if (reject) throw new Error('Not welcome');
+              return newSession;
+            },
+          });
+          await login(agent, 'user-1');
+          session = (await agent.get('/session').expect(200)).body;
+        });
+
+        /** @type {import('supertest').Response} */
+        let response;
+        let storeSize;
+        When('a silent login is rejected', async () => {
+          reject = true;
+          storeSize = await store?.dbSize();
+          response = await completeLogin(agent, sub, '/protected');
+        });
+
+        Then('user is redirected back', () => {
+          expect(response.statusCode, response.text).to.equal(302);
+          expect(response.get('location')).to.equal('/protected');
+        });
+
+        And('the session is the same as before', async () => {
+          expect((await agent.get('/session').expect(200)).body).to.deep.equal(session);
+          expect(await currentUser(agent)).to.equal('user-1');
+        });
+
+        And('nothing is left in the store', async () => {
+          expect(await store?.dbSize()).to.equal(storeSize);
+        });
+      });
+    });
+
+    Scenario('after callback hook rejects a silent login when an anonymous session exists', () => {
+      /** @type {request.Agent} */
+      let agent;
+      let session;
+      Given('a session without a user', async () => {
+        agent = createAgent({
+          afterCallback() {
+            throw new Error('Not welcome');
+          },
+        });
+        await agent.post('/session').send({ cart: 'full' }).expect(200);
+        session = (await agent.get('/session').expect(200)).body;
+        expect(session).to.deep.equal({ cart: 'full' });
+      });
+
+      When('a silent login is rejected', async () => {
+        const response = await completeLogin(agent, 'user-1', '/protected');
+        expect(response.statusCode, response.text).to.equal(302);
+      });
+
+      Then('the session is the same as before', async () => {
+        expect((await agent.get('/session').expect(200)).body).to.deep.equal(session);
+      });
+    });
+
+    Scenario('after callback hook refreshes the token before it rejects a silent login', () => {
+      let reject = false;
+      let refreshing = false;
+      /** @type {request.Agent} */
+      let agent;
+      let session;
+      Given('a logged in user', async () => {
+        agent = createAgent({
+          async afterCallback(req, _res, newSession) {
+            if (!reject || refreshing) return newSession;
+            refreshing = true;
+            await req.oidc.accessToken.refresh();
+            throw new Error('Not welcome');
+          },
+        });
+        await login(agent, 'user-1');
+        session = (await agent.get('/session').expect(200)).body;
+      });
+
+      When('a silent login is rejected', async () => {
+        reject = true;
+        const { state, nonce } = await startLogin(agent, '/protected');
+        await setupToken({ sub: 'user-1', nonce }, { refresh_token: randomUUID() });
+        await setupToken({ sub: 'user-1', nonce: undefined });
+        const response = await agent.get('/callback').query({ code: randomUUID(), state });
+        expect(response.statusCode, response.text).to.equal(302);
+        expect(refreshing).to.be.true;
+      });
+
+      Then('the session is the same as before', async () => {
+        expect((await agent.get('/session').expect(200)).body).to.deep.equal(session);
+      });
+    });
+
+    Scenario('after callback hook rejects the silent login of an anonymous user', () => {
+      /** @type {request.Agent} */
+      let agent;
+      let storeSize;
+      Given('an anonymous user', async () => {
+        storeSize = await store?.dbSize();
+        agent = createAgent({
+          afterCallback() {
+            throw new Error('Not welcome');
+          },
+        });
+      });
+
+      When('a silent login is rejected', async () => {
+        const response = await completeLogin(agent, 'user-1', '/protected');
+        expect(response.statusCode, response.text).to.equal(302);
+      });
+
+      Then('no user is logged in', async () => {
+        expect(await currentUser(agent)).to.be.undefined;
+      });
+
+      And('nothing is left in the store', async () => {
+        expect(await store?.dbSize()).to.equal(storeSize);
+      });
+    });
   });
 
   /**
@@ -250,7 +378,8 @@ import { setupDiscovery } from '../helpers/openid-helper.js';
           authRequired: false,
           session: { store },
           ...options,
-        })
+        }),
+        (_req, res) => res.oidc.login({ silent: true })
       )
     );
   }
@@ -258,9 +387,10 @@ import { setupDiscovery } from '../helpers/openid-helper.js';
 
 /**
  * @param {request.Agent} agent
+ * @param {string} [path] `/login`, or `/protected` for a silent login
  */
-async function startLogin(agent) {
-  const response = await agent.get('/login').expect(302);
+async function startLogin(agent, path = '/login') {
+  const response = await agent.get(path).expect(302);
   const { searchParams } = new URL(response.get('location'));
   return { state: searchParams.get('state'), nonce: searchParams.get('nonce') };
 }
@@ -268,9 +398,10 @@ async function startLogin(agent) {
 /**
  * @param {request.Agent} agent
  * @param {string} sub
+ * @param {string} [path] `/login`, or `/protected` for a silent login
  */
-async function completeLogin(agent, sub) {
-  const { state, nonce } = await startLogin(agent);
+async function completeLogin(agent, sub, path) {
+  const { state, nonce } = await startLogin(agent, path);
   await setupToken({ sub, nonce });
   return agent.get('/callback').query({ code: randomUUID(), state });
 }
@@ -296,9 +427,10 @@ async function currentUser(agent) {
 
 /**
  * @param {Record<string, any>} claims id token claims
+ * @param {Record<string, any>} [tokens] additional token response parameters
  */
-async function setupToken(claims) {
+async function setupToken(claims, tokens) {
   return nock('https://op.example.com')
     .post('/oauth/token')
-    .reply(200, { id_token: await makeIdToken(claims), access_token: randomUUID(), token_type: 'Bearer' });
+    .reply(200, { id_token: await makeIdToken(claims), access_token: randomUUID(), token_type: 'Bearer', ...tokens });
 }

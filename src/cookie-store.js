@@ -293,6 +293,14 @@ export class DefaultCookieStore {
         req[SESSION] = session;
         return Promise.resolve();
       },
+      /**
+       * Undo a login, the request continues with the session it had before
+       * @param {import('./session.js').Session} [session] session before the login, if any
+       */
+      async restoreSession(session) {
+        req[SESSION] = session;
+        await self.#generateSessionCookie(req);
+      },
     };
   }
 }
@@ -421,6 +429,15 @@ export class CustomCookieStore extends DefaultCookieStore {
       async replaceSession(session) {
         req[REGENERATED_SESSION_ID] = await self.config.session.genid(req);
         req[SESSION] = session;
+      },
+      /**
+       * Undo a login, the request continues with the session it had before
+       * @param {import('./session.js').Session} [session] session before the login, if any
+       */
+      async restoreSession(session) {
+        req[REGENERATED_SESSION_ID] = undefined;
+        req[SESSION] = session;
+        await self.#generateSessionCookie(req);
       },
     };
   }

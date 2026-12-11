@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { mock } from 'node:test';
 
 import nock from 'nock';
 
@@ -206,6 +207,39 @@ describe('client initialization', () => {
 
       const { client } = await getClient(config);
       expect(client).to.be.ok;
+    });
+
+    it('should expire each configuration on its own', async () => {
+      mock.timers.enable({ apis: ['Date'], now: new Date() });
+      try {
+        const [config1, config2] = ['__test_client_1__', '__test_client_2__'].map((clientID) =>
+          getConfig({
+            secret: '__test_session_secret__',
+            clientID,
+            clientSecret: '__test_client_secret__',
+            issuerBaseURL: 'https://op.example.com',
+            baseURL: 'https://example.org',
+            discoveryCacheMaxAge: 10000,
+          })
+        );
+
+        const { client: first } = await getClient(config1);
+
+        mock.timers.tick(9000);
+        const { client: second } = await getClient(config2);
+        expect((await getClient(config1)).client, 'first before max age').to.equal(first);
+
+        mock.timers.tick(2000);
+        expect((await getClient(config1)).client, 'first after max age').to.not.equal(first);
+
+        mock.timers.tick(7000);
+        expect((await getClient(config2)).client, 'second before max age').to.equal(second);
+
+        mock.timers.tick(2000);
+        expect((await getClient(config2)).client, 'second after max age').to.not.equal(second);
+      } finally {
+        mock.timers.reset();
+      }
     });
   });
 });

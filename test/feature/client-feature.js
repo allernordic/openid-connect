@@ -1,5 +1,7 @@
 import { randomUUID, subtle, KeyObject, createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
+import { mock } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 
 import { auth } from '@aller/openid-connect';
 import { jwtVerify } from 'jose';
@@ -10,6 +12,7 @@ import pkg from '../../package.json' with { type: 'json' };
 import { makeIdToken } from '../fixture/cert.js';
 import { createApp } from '../fixture/server.js';
 import { setupDiscovery } from '../helpers/openid-helper.js';
+import { createStalledFetch, mockAbortTimeout } from '../helpers/stalled-fetch.js';
 
 Feature('OpenID client', () => {
   Scenario('default configuration with insecure issuer', () => {
@@ -496,6 +499,29 @@ Feature('OpenID client', () => {
     });
   });
 
+  Scenario('issuer clock is behind within the configured clock tolerance', () => {
+    const issuer = 'https://clockskew.example.local';
+    before(() => {
+      setupDiscovery(issuer);
+    });
+
+    /** @type {request.Agent} */
+    let agent;
+    Given('an app with the default clock tolerance of 60 seconds', () => {
+      agent = createAgent({ issuerBaseURL: issuer });
+    });
+
+    /** @type {import('supertest').Response} */
+    let response;
+    When('user logs in with an id token that expired 45 seconds ago', async () => {
+      response = await completeLogin(agent, issuer, { exp: Math.floor(Date.now() / 1000) - 45 });
+    });
+
+    Then('login is accepted', () => {
+      expect(response.statusCode, response.text).to.equal(302);
+    });
+  });
+
   Scenario('Client JWT authentication with unsupported algorithm', () => {
     const issuer = 'https://jwtunsupported.example.local';
     before(() => {
@@ -592,4 +618,166 @@ Feature('OpenID client', () => {
       expect(response.statusCode, response.text).to.equal(500);
     });
   });
+
+  Scenario('expired id token without clock tolerance', () => {
+    const issuer = 'https://noclockskew.example.local';
+    before(() => {
+      setupDiscovery(issuer);
+    });
+
+    /** @type {request.Agent} */
+    let agent;
+    Given('an app with clock tolerance 0', () => {
+      agent = createAgent({ issuerBaseURL: issuer, clockTolerance: 0 });
+    });
+
+    /** @type {import('supertest').Response} */
+    let response;
+    When('user logs in with an id token that expired 15 seconds ago', async () => {
+      response = await completeLogin(agent, issuer, { exp: Math.floor(Date.now() / 1000) - 15 });
+    });
+
+    Then('login is rejected', () => {
+      expect(response.statusCode, response.text).to.equal(400);
+      expect(response.body.err).to.have.property('code', 'OAUTH_JWT_TIMESTAMP_CHECK_FAILED');
+    });
+  });
+
+  Scenario('issuer discovery stalls', () => {
+    const issuer = 'https://stalleddiscovery.example.local';
+    const stalled = createStalledFetch();
+
+    /** @type {() => void} */
+    let restoreTimers;
+    before(() => {
+      restoreTimers = mockAbortTimeout();
+    });
+    after(() => restoreTimers());
+
+    let recovered = false;
+    /** @type {request.Agent} */
+    let agent;
+    Given('an app with a http timeout of 500 milliseconds', () => {
+      agent = createAgent({
+        issuerBaseURL: issuer,
+        httpTimeout: 500,
+        customFetch: (url, options) => (recovered ? fetch(url, options) : stalled.fetch(url, options)),
+      });
+    });
+
+    /** @type {Promise<import('supertest').Response>} */
+    let pending;
+    let settled = false;
+    When('user attempts to log in', async () => {
+      pending = agent.get('/login').then((res) => {
+        settled = true;
+        return res;
+      });
+      await stalled.called;
+    });
+
+    Then('the attempt is pending until the timeout', async () => {
+      mock.timers.tick(499);
+      await setImmediate();
+      expect(settled).to.be.false;
+    });
+
+    /** @type {import('supertest').Response} */
+    let response;
+    And('times out after 500 milliseconds', async () => {
+      mock.timers.tick(1);
+      response = await pending;
+      expect(response.body.err).to.have.property('code', 'OAUTH_TIMEOUT');
+    });
+
+    Given('issuer has recovered', () => {
+      recovered = true;
+      setupDiscovery(issuer);
+    });
+
+    When('user attempts to log in again', async () => {
+      response = await agent.get('/login');
+    });
+
+    Then('user is redirected to issuer', () => {
+      expect(response.statusCode, response.text).to.equal(302);
+      expect(response.get('location')).to.match(/^https:\/\/stalleddiscovery\.example\.local\/authorize/);
+    });
+  });
+
+  Scenario('issuer token endpoint stalls', () => {
+    const issuer = 'https://stalledtoken.example.local';
+    const stalled = createStalledFetch();
+
+    /** @type {() => void} */
+    let restoreTimers;
+    before(() => {
+      setupDiscovery(issuer);
+      restoreTimers = mockAbortTimeout();
+    });
+    after(() => restoreTimers());
+
+    /** @type {request.Agent} */
+    let agent;
+    Given('an app with a http timeout of 500 milliseconds', () => {
+      agent = createAgent({
+        issuerBaseURL: issuer,
+        httpTimeout: 500,
+        customFetch: (url, options) => (options.method === 'POST' ? stalled.fetch(url, options) : fetch(url, options)),
+      });
+    });
+
+    /** @type {Promise<import('supertest').Response>} */
+    let pending;
+    When('user returns from the issuer', async () => {
+      const { searchParams } = new URL((await agent.get('/login').expect(302)).get('location'));
+      pending = agent
+        .get('/callback')
+        .query({ code: randomUUID(), state: searchParams.get('state') })
+        .then((res) => res);
+      await stalled.called;
+    });
+
+    Then('the login times out after 500 milliseconds', async () => {
+      mock.timers.tick(500);
+      const response = await pending;
+      expect(response.body.err).to.have.property('code', 'OAUTH_TIMEOUT');
+    });
+  });
 });
+
+/**
+ * @param {Partial<import('types').ConfigParams>} options
+ */
+function createAgent(options) {
+  return request.agent(
+    createApp(
+      auth({
+        secret: 'supers3cret',
+        clientID: '__test_client_id__',
+        baseURL: 'http://example.local',
+        authRequired: false,
+        ...options,
+      })
+    )
+  );
+}
+
+/**
+ * @param {request.Agent} agent
+ * @param {string} issuer
+ * @param {Record<string, any>} claims id token claims
+ */
+async function completeLogin(agent, issuer, claims) {
+  const { searchParams } = new URL((await agent.get('/login').expect(302)).get('location'));
+
+  nock(issuer)
+    .post('/oauth/token')
+    .reply(200, {
+      id_token: await makeIdToken({ iss: issuer, nonce: searchParams.get('nonce'), ...claims }),
+      access_token: randomUUID(),
+      token_type: 'Bearer',
+    });
+
+  return agent.get('/callback').query({ code: randomUUID(), state: searchParams.get('state') });
+}

@@ -22,6 +22,8 @@ Inspired and borrowed from [express-openid-connect](https://www.npmjs.com/packag
   - [`attemptSilentLogin()`](#attemptsilentlogin)
   - [`UnauthorizedError`](#unauthorizederror)
   - [`ForbiddenError`](#forbiddenerror)
+  - [`OpenIDConnectError`](#openidconnecterror)
+  - [`OpenIDConnectBadRequest`](#openidconnectbadrequest)
   - [`Store`](#store)
 - [Handling a denied login](#handling-a-denied-login)
 - [Protecting APIs with bearer tokens](#protecting-apis-with-bearer-tokens)
@@ -136,7 +138,7 @@ All options are validated with a schema when `auth()` is called; an invalid or m
   - `backchannelLogout`: default `/backchannel-logout`, only mounted when `backchannelLogout` is configured
   - `postLogoutRedirect`: the `post_logout_redirect_uri` sent on logout unless `returnTo` is passed, default `''`
 - `getLoginState`: `(req, options) => object` hook returning the state object encoded into the `state` parameter. The default returns `{ returnTo }`. May be async
-- `afterCallback`: `(req, res, session, decodedState) => session` hook run after the id token is validated and before the redirect. Return the session object to store, so token storage, userinfo calls or extra claim validation can happen here. May be async
+- `afterCallback`: `(req, res, session, decodedState) => session` hook run after the id token is validated and before the redirect. Return the session object to store, so token storage, userinfo calls or extra claim validation can happen here. Throw to reject the login: the error is passed to `next()` and the user ends up without a session. A rejected silent login is ignored instead, and an existing session is kept. May be async
 - `session`: the session is stored in an encrypted cookie unless `store` is set
   - `name`: cookie name, also the property on `req` that exposes the session data, default `appSession`. Letters, digits, `_`, `.` and `-` only
   - `rolling`: extend the session on every request, default `true`. `false` gives an absolute session that ends a fixed time after login
@@ -201,6 +203,7 @@ Returns a middleware that verifies an OAuth2 bearer access token against the iss
 - `issuerBaseURL` **required**: issuer that signs the access tokens; JWKS is resolved through discovery
 - `audience` **required**: expected `aud` claim, a string or an array where any match is accepted
 - `clockTolerance`: clock skew tolerance in seconds, default `60`
+- `httpTimeout`: timeout in milliseconds for the issuer discovery request, default `5000`, at least `500`
 - `fallthrough`: let requests without a bearer token continue unauthenticated, default `false`. Invalid tokens are still rejected
 
 ### `attemptSilentLogin()`
@@ -214,6 +217,14 @@ Error with `statusCode: 401` passed to `next()` when authentication is required 
 ### `ForbiddenError`
 
 Error with `statusCode: 403` passed to `next()` when an authenticated request fails a claim check. `reason` describes what failed, `{ claim, expected, actual }` for the built in checks. Construct it yourself in a `claimCheck` predicate to reject with a custom reason.
+
+### `OpenIDConnectError`
+
+Error with `statusCode: 400` passed to `next()` when the issuer answers a login with an OAuth error. `error`, `error_description` and `error_uri` are the values sent by the issuer and `state` is the verified login state, see [Handling a denied login](#handling-a-denied-login).
+
+### `OpenIDConnectBadRequest`
+
+Error with `statusCode: 400` raised when a request cannot be completed: passed to `next()` by a callback without the transaction cookie, without a code, or with an OAuth error whose `state` does not match. Also thrown by `req.oidc.fetchUserInfo()` without an access token and by `req.oidc.accessToken.refresh()` without a refresh token.
 
 ### `Store`
 

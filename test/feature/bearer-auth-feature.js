@@ -1,3 +1,6 @@
+import { mock } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
+
 import { claimCheck, claimEquals, claimIncludes, requiresAuth, requiresBearerAuth } from '@aller/openid-connect';
 import express from 'express';
 import nock from 'nock';
@@ -5,6 +8,7 @@ import request from 'supertest';
 
 import { makeIdToken } from '../fixture/cert.js';
 import { setupDiscovery, setupJwks } from '../helpers/openid-helper.js';
+import { createStalledFetch, mockAbortTimeout } from '../helpers/stalled-fetch.js';
 
 const ISSUER = 'https://op.example.com';
 const AUDIENCE = '__test_api__';
@@ -313,6 +317,107 @@ Feature('Bearer authentication', () => {
     });
   });
 
+  Scenario('issuer discovery stalls on the first request', () => {
+    const stalled = createStalledFetch();
+
+    /** @type {() => void} */
+    let restoreTimers;
+    before(() => {
+      restoreTimers = mockAbortTimeout();
+    });
+    after(() => {
+      restoreTimers();
+      mock.restoreAll();
+      nock.cleanAll();
+    });
+
+    /** @type {import('express').Application} */
+    let app;
+    /** @type {string} */
+    let token;
+    Given('an API whose issuer does not answer discovery', async () => {
+      mock.method(globalThis, 'fetch', stalled.fetch, { times: 1 });
+      app = createApi();
+      token = await makeIdToken({ aud: AUDIENCE });
+    });
+
+    /** @type {Promise<import('supertest').Response>} */
+    let pending;
+    When('a request presents a valid bearer token', async () => {
+      pending = request(app)
+        .get('/api')
+        .set('authorization', `Bearer ${token}`)
+        .then((res) => res);
+      await stalled.called;
+    });
+
+    /** @type {import('supertest').Response} */
+    let response;
+    Then('it is rejected with 401 when discovery times out after 5 seconds', async () => {
+      mock.timers.tick(5000);
+      response = await pending;
+      expect(response.status).to.equal(401);
+    });
+
+    When('the issuer recovers and the request is retried', async () => {
+      setupDiscovery();
+      setupJwks();
+      response = await request(app).get('/api').set('authorization', `Bearer ${token}`);
+    });
+
+    Then('the request succeeds', () => {
+      expect(response.status).to.equal(200);
+    });
+  });
+
+  Scenario('issuer discovery stalls with a custom http timeout', () => {
+    const stalled = createStalledFetch();
+
+    /** @type {() => void} */
+    let restoreTimers;
+    before(() => {
+      restoreTimers = mockAbortTimeout();
+    });
+    after(() => {
+      restoreTimers();
+      mock.restoreAll();
+    });
+
+    /** @type {import('express').Application} */
+    let app;
+    Given('an API with a http timeout of 10 seconds whose issuer does not answer discovery', () => {
+      mock.method(globalThis, 'fetch', stalled.fetch, { times: 1 });
+      app = createApi({ httpTimeout: 10000 });
+    });
+
+    /** @type {Promise<import('supertest').Response>} */
+    let pending;
+    let settled = false;
+    When('a request presents a valid bearer token', async () => {
+      const token = await makeIdToken({ aud: AUDIENCE });
+      pending = request(app)
+        .get('/api')
+        .set('authorization', `Bearer ${token}`)
+        .then((res) => {
+          settled = true;
+          return res;
+        });
+      await stalled.called;
+    });
+
+    Then('the request is pending until the timeout', async () => {
+      mock.timers.tick(9999);
+      await setImmediate();
+      expect(settled).to.be.false;
+    });
+
+    And('it is rejected with 401 when discovery times out after 10 seconds', async () => {
+      mock.timers.tick(1);
+      const response = await pending;
+      expect(response.status).to.equal(401);
+    });
+  });
+
   Scenario('the issuer serves invalid discovery documents', () => {
     after(nock.cleanAll);
 
@@ -363,6 +468,15 @@ Feature('Bearer authentication', () => {
     And('it throws without an audience', () => {
       // @ts-ignore
       expect(() => requiresBearerAuth({ issuerBaseURL: ISSUER })).to.throw(TypeError, 'audience');
+    });
+
+    And('it throws on an invalid httpTimeout', () => {
+      for (const httpTimeout of [499, 1000.5, Infinity, NaN, null, /** @type {any} */ ('5000')]) {
+        expect(() => requiresBearerAuth({ issuerBaseURL: ISSUER, audience: AUDIENCE, httpTimeout }), String(httpTimeout)).to.throw(
+          TypeError,
+          'httpTimeout'
+        );
+      }
     });
 
     And('it throws on a malformed issuerBaseURL', () => {

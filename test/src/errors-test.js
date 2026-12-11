@@ -1,6 +1,13 @@
+import * as api from '@aller/openid-connect';
+
+import * as errors from '../../src/errors.js';
 import { ForbiddenError, OpenIDConnectError, UnauthorizedError } from '../../src/errors.js';
 
 describe('errors', () => {
+  it('are all exported from the package', () => {
+    expect(api).to.include({ ...errors });
+  });
+
   it('OpenIDConnectError uses error description as message when provided', () => {
     const err = new OpenIDConnectError('access_denied', 'user said no', 'https://example.com/error');
 

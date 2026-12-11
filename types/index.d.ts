@@ -62,6 +62,26 @@ declare module '@aller/openid-connect' {
 	 * 
 	 */
 	export function claimCheck(func: (req: import("express").Request, claims: IdTokenClaims) => unknown, options?: RequiresAuthOptions): (req: import("express").Request<import("express-serve-static-core").ParamsDictionary, any, any, import("qs").ParsedQs, Record<string, any>>, res: import("express").Response<any, Record<string, any>>, next: import("express").NextFunction) => Promise<void>;
+	export class OpenIDConnectError extends Error {
+		/**
+		 * Raised when the issuer answers the login with an OAuth error, e.g. `access_denied`
+		 * 
+		 */
+		constructor(error: string, errorDescription?: string, errorUri?: string);
+		error: string;
+		error_description: string;
+		error_uri: string;
+		/** @type {Record<string, any> | undefined} verified login state, as returned by `getLoginState` */
+		state: Record<string, any> | undefined;
+		statusCode: number;
+	}
+	export class OpenIDConnectBadRequest extends Error {
+		/**
+		 * Raised when a request cannot be completed, e.g. a callback without a matching login transaction or a refresh without a refresh token
+		 * */
+		constructor(message: string);
+		statusCode: number;
+	}
 	export class UnauthorizedError extends Error {
 		/**
 		 * @param headers response headers the error handler should apply, e.g. a `WWW-Authenticate` challenge
@@ -590,7 +610,7 @@ declare module '@aller/openid-connect' {
 	discoveryCacheMaxAge?: number;
 
 	/**
-	 * Http timeout for oidc client requests in seconds. Default is 30.
+	 * Timeout in milliseconds for requests to the issuer, at least 500. Default is 5000.
 	 */
 	httpTimeout?: number;
 
@@ -860,6 +880,10 @@ declare module '@aller/openid-connect' {
 	 * Allowed clock skew in seconds when validating token timestamps. Default 60.
 	 */
 	clockTolerance?: number;
+	/**
+	 * Timeout in milliseconds for the issuer discovery request, an integer of at least 500. Default 5000.
+	 */
+	httpTimeout?: number;
 	/**
 	 * When `true` a request without a bearer token continues to the next handler
 	 * unauthenticated (`req.auth` unset) instead of failing with a 401, so other

@@ -18,6 +18,7 @@ export class OpenIDConnectError extends Error {
 
 export class OpenIDConnectBadRequest extends Error {
   /**
+   * Raised when a request cannot be completed, e.g. a callback without a matching login transaction or a refresh without a refresh token
    * @param {string} message
    */
   constructor(message) {

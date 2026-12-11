@@ -19,9 +19,10 @@ const debug = Debug('requiresBearerAuth');
  * @returns {import('express').RequestHandler}
  */
 export function requiresBearerAuth(params) {
-  const { issuerBaseURL, audience, clockTolerance = 60, fallthrough = false } = params || {};
+  const { issuerBaseURL, audience, clockTolerance = 60, httpTimeout = 5000, fallthrough = false } = params || {};
   if (!issuerBaseURL) throw new TypeError('"issuerBaseURL" is required');
   if (!audience) throw new TypeError('"audience" is required');
+  if (!Number.isInteger(httpTimeout) || httpTimeout < 500) throw new TypeError('"httpTimeout" must be an integer of at least 500');
 
   // the base must end with a slash, or relative resolution drops its last path segment
   const discoveryUrl = new URL('.well-known/openid-configuration', issuerBaseURL.endsWith('/') ? issuerBaseURL : `${issuerBaseURL}/`);
@@ -42,7 +43,7 @@ export function requiresBearerAuth(params) {
     const token = match[1];
 
     try {
-      verifier = verifier || discoverIssuer(discoveryUrl);
+      verifier = verifier || discoverIssuer(discoveryUrl, httpTimeout);
       const { issuer, jwks } = await verifier.catch((err) => {
         verifier = undefined;
         throw err;
@@ -60,9 +61,10 @@ export function requiresBearerAuth(params) {
 /**
  * Resolve the issuer identifier and JWKS from the OIDC discovery document
  * @param {URL} discoveryUrl
+ * @param {number} timeout milliseconds
  */
-async function discoverIssuer(discoveryUrl) {
-  const response = await fetch(discoveryUrl);
+async function discoverIssuer(discoveryUrl, timeout) {
+  const response = await fetch(discoveryUrl, { signal: AbortSignal.timeout(timeout) });
   if (!response.ok) {
     throw new Error(`Discovery request to ${discoveryUrl} failed with status ${response.status}`);
   }

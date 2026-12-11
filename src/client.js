@@ -157,22 +157,16 @@ function sortSpaceDelimitedString(str) {
 async function createClient(config) {
   debug('Creating client for issuer %s', config.issuerBaseURL);
 
+  const timeout = config.httpTimeout && toTimeoutSeconds(config.httpTimeout);
+
   /** @type {import('openid-client').DiscoveryRequestOptions} */
   const discoveryOptions = {
-    ...(config.httpTimeout && { timeout: config.httpTimeout }),
+    ...(timeout && { timeout }),
     ...(config.allowInsecureRequests && { execute: [allowInsecureRequests] }),
     ...(config.customFetch && { [customFetch]: config.customFetch }),
   };
 
-  const discoveredConfiguration = await discovery(
-    new URL(config.issuerBaseURL),
-    config.clientID,
-    {
-      [clockTolerance]: config.clockTolerance,
-    },
-    undefined,
-    discoveryOptions
-  );
+  const discoveredConfiguration = await discovery(new URL(config.issuerBaseURL), config.clientID, undefined, undefined, discoveryOptions);
 
   const serverMetadata = discoveredConfiguration.serverMetadata();
 
@@ -232,9 +226,12 @@ async function createClient(config) {
       ...(config.clientAssertionSigningAlg && {
         token_endpoint_auth_signing_alg: config.clientAssertionSigningAlg,
       }),
+      [clockTolerance]: config.clockTolerance,
     },
     clientAuthentication
   );
+
+  if (timeout) configuration.timeout = timeout;
 
   // must be applied after the Configuration is created
   if (config.allowInsecureRequests) {
@@ -249,6 +246,17 @@ async function createClient(config) {
   const client = new OpenIDConnectClient(config, serverMetadata, configuration);
 
   return { client, issuer: serverMetadata };
+}
+
+/**
+ * Convert milliseconds to a timeout in seconds that `openid-client` accepts, at most a few milliseconds longer
+ * @param {number} milliseconds
+ */
+function toTimeoutSeconds(milliseconds) {
+  let ms = Math.ceil(milliseconds);
+  // openid-client multiplies by 1000 and AbortSignal.timeout throws on fractions, e.g. 1.001 * 1000 = 1000.9999999999999
+  while (!Number.isInteger((ms / 1000) * 1000)) ms++;
+  return ms / 1000;
 }
 
 /**
@@ -286,8 +294,8 @@ function validateConfiguration(config, serverMetadata) {
   }
 }
 
+/** @type {Map<import('types').ConfigParams, {client: ReturnType<createClient>, timestamp: number}>} */
 const cache = new Map();
-let timestamp = 0;
 
 /**
  * Get client
@@ -296,14 +304,14 @@ let timestamp = 0;
  */
 export function getClient(config) {
   const now = Date.now();
-  if (cache.has(config) && now < timestamp + config.discoveryCacheMaxAge) {
-    return cache.get(config);
+  const cached = cache.get(config);
+  if (cached && now < cached.timestamp + config.discoveryCacheMaxAge) {
+    return cached.client;
   }
-  timestamp = now;
-  const promise = createClient(config).catch((e) => {
+  const client = createClient(config).catch((e) => {
     cache.delete(config);
     throw e;
   });
-  cache.set(config, promise);
-  return promise;
+  cache.set(config, { client, timestamp: now });
+  return client;
 }

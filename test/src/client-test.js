@@ -58,4 +58,20 @@ describe('client', () => {
       authorizationParams: { response_type: 'code', response_mode: 'form_post' },
     });
   });
+
+  [500, 1001, 1024007, 1500.5].forEach((httpTimeout) => {
+    it(`accepts a http timeout of ${httpTimeout} milliseconds`, async () => {
+      setupDiscovery();
+      const { client } = await getClient({
+        issuerBaseURL: 'https://op.example.com',
+        clientID: 'test-client',
+        authorizationParams: { response_type: 'code' },
+        httpTimeout,
+      });
+
+      expect(client.configuration.timeout * 1000)
+        .to.be.at.least(httpTimeout)
+        .and.below(httpTimeout + 10);
+    });
+  });
 });

@@ -68,6 +68,7 @@ JSDoc in `src/` drives types. `types/types.d.ts` declares `Express.Request#oidc`
 - Feature files live in `test/feature/`, unit-ish tests at `test/*.tests.js`. Both styles use Gherkin blocks from `mocha-scenarios`.
 - Use `nock` for issuer discovery and token endpoints — see `test/helpers/openid-helper.js` (`setupDiscovery`) and `test/fixture/` for shared certs, JWKS, and app builders.
 - `node:test`'s `mock.timers` is used to freeze `Date` inside scenarios that assert cookie expiry or token timing.
+- Never wait out a real timeout in a test: mock the timers with `node:test` and `mock.timers.tick` to the deadline. `mock.timers` in Node 22 does not cover `AbortSignal.timeout`, so use `mockAbortTimeout` and `createStalledFetch` from `test/helpers/stalled-fetch.js` to test a stalled issuer.
 - Fenced code blocks in `README.md` are executed by `texample` during lint — keep them runnable.
 
 ## Code style

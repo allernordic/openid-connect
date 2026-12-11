@@ -1,5 +1,20 @@
 # Change Log
 
+## v2.1.0
+
+### Additions
+
+- export the `OpenIDConnectError` and `OpenIDConnectBadRequest` classes, so error handlers can use `instanceof`
+- `requiresBearerAuth` takes a `httpTimeout` option, the discovery timeout in milliseconds, default `5000`
+
+### Fixes
+
+- `httpTimeout` is honoured. Discovery read the milliseconds as seconds, so the default `5000` waited 83 minutes on a stalled issuer, and token, refresh, and userinfo requests ignored it and timed out after 30 seconds. All of them now time out after 5 seconds by default
+- `clockTolerance` is honoured when verifying the id token at login and refresh. It was always 30 seconds; the default is now the documented 60 seconds
+- `requiresBearerAuth` discovery times out after `httpTimeout`. It had no timeout, so one stalled request held up every bearer request. The next request after a timeout retries discovery
+- `discoveryCacheMaxAge` is tracked per `auth()` configuration. The age was shared, so with several configurations one could keep another's discovery document from expiring
+- a silent login rejected by `afterCallback` keeps the session the user already had, if any. With a custom session store the rejected session replaced it, or the user was logged out, and a rejected login of an anonymous user left an unused session in the store
+
 ## v2.0.0
 
 ### Breaking

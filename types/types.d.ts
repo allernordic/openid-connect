@@ -660,7 +660,7 @@ interface ConfigParams {
   discoveryCacheMaxAge?: number;
 
   /**
-   * Http timeout for oidc client requests in seconds. Default is 30.
+   * Timeout in milliseconds for requests to the issuer, at least 500. Default is 5000.
    */
   httpTimeout?: number;
 
@@ -988,6 +988,10 @@ interface BearerAuthParams {
    * Allowed clock skew in seconds when validating token timestamps. Default 60.
    */
   clockTolerance?: number;
+  /**
+   * Timeout in milliseconds for the issuer discovery request, an integer of at least 500. Default 5000.
+   */
+  httpTimeout?: number;
   /**
    * When `true` a request without a bearer token continues to the next handler
    * unauthenticated (`req.auth` unset) instead of failing with a 401, so other

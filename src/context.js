@@ -13,7 +13,7 @@ import { OpenIDConnectBadRequest, OpenIDConnectError } from './errors.js';
 import { onLogIn as onLogin } from './hooks/backchannelLogout/onLogIn.js';
 import { onLogoutToken } from './hooks/backchannelLogout/onLogoutToken.js';
 import { getRemoteJWKSet } from './jwks.js';
-import { TokenSetSession } from './session.js';
+import { Session, TokenSetSession } from './session.js';
 
 const debug = Debug('context');
 const validResponseTypes = ['id_token', 'code id_token', 'code'];
@@ -344,6 +344,8 @@ export class ResponseContext {
 
     let state;
     let sessionChanged = false;
+    /** @type {import('./session.js').Session} */
+    let previousSession;
     try {
       const authVerification = await this.#transient.getOnce(config.transactionCookie.name, req, res);
 
@@ -378,7 +380,7 @@ export class ResponseContext {
         isFormPost: req.method === 'POST',
       });
 
-      const currentSession = this.session;
+      const currentSession = (previousSession = this.session);
       const currentSub = currentSession?.sub;
       const newSession = new TokenSetSession(tokenSet);
       const newSub = newSession.sub;
@@ -387,8 +389,8 @@ export class ResponseContext {
       if (currentSub && newSub !== currentSub) {
         await this.cookieApi.replaceSession(newSession);
       } else if (currentSession && !currentSub && newSub) {
-        currentSession.update(newSession);
-        await this.cookieApi.replaceSession(currentSession);
+        const mergedSession = new Session(currentSession.getSessionData(), currentSession.headers);
+        await this.cookieApi.replaceSession(mergedSession.update(newSession));
       } else {
         this.session = newSession;
       }
@@ -412,6 +414,8 @@ export class ResponseContext {
         if (err instanceof OpenIDConnectError) err.state = state;
         return this.#next(err);
       }
+
+      if (sessionChanged) await this.cookieApi.restoreSession(previousSession);
     }
 
     const redirectTo = state?.returnTo || this.baseURL;
