@@ -33,6 +33,14 @@ describe('errors', () => {
     expect(new ForbiddenError('nope').reason).to.be.undefined;
   });
 
+  it('ServiceUnavailableError has status 503 and carries the cause', () => {
+    const cause = new Error('fetch failed');
+    const err = new errors.ServiceUnavailableError('Issuer is unavailable.', { cause });
+
+    expect(err.statusCode).to.equal(503);
+    expect(err.cause).to.equal(cause);
+  });
+
   it('UnauthorizedError has status 401 and defaults headers to an empty object', () => {
     const err = new UnauthorizedError('Authentication is required for this route.');
 

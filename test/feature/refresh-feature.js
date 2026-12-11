@@ -413,4 +413,70 @@ Feature('Refresh', () => {
       expect(response.body).to.deep.include({ access_token: accessToken });
     });
   });
+
+  Scenario('issuer refreshes tokens without a new id token', () => {
+    before(() => {
+      mock.timers.enable({ apis: ['Date'], now: Date.now() });
+      setupDiscovery();
+    });
+
+    /** @type {request.Agent} */
+    let agent;
+    Given('a logged in user', async () => {
+      agent = request.agent(
+        createApp(
+          auth({
+            secret: '__test_session_secret__',
+            clientID: '__test_client_id__',
+            baseURL: 'http://example.local',
+            issuerBaseURL: 'https://op.example.com',
+            authRequired: false,
+            discoveryCacheMaxAge: 24 * 3600 * 1000,
+          })
+        )
+      );
+
+      const { searchParams } = new URL((await agent.get('/login').expect(302)).get('location'));
+      nock('https://op.example.com')
+        .post('/oauth/token')
+        .reply(200, {
+          id_token: await makeIdToken({ nonce: searchParams.get('nonce') }),
+          access_token: randomUUID(),
+          refresh_token: randomUUID(),
+          token_type: 'Bearer',
+          expires_in: 3600,
+        });
+      await agent
+        .get('/callback')
+        .query({ code: randomUUID(), state: searchParams.get('state') })
+        .expect(302);
+    });
+
+    And('access token has expired', async () => {
+      mock.timers.tick(3601 * 1000);
+      expect((await agent.get('/tokens').expect(200)).body.accessTokenExpired).to.be.true;
+    });
+
+    When('tokens are refreshed', async () => {
+      nock('https://op.example.com')
+        .post('/oauth/token')
+        .reply(200, { access_token: 'new-access-token', token_type: 'Bearer', expires_in: 3600 });
+      await agent.get('/refresh').expect(307);
+    });
+
+    Then('the new access token is valid for an hour', async () => {
+      const { body } = await agent.get('/tokens').expect(200);
+      expect(body.accessToken).to.include({ access_token: 'new-access-token', expires_in: 3600 });
+      expect(body.accessTokenExpired).to.be.false;
+      expect(body.isAuthenticated).to.be.true;
+    });
+
+    When('an hour has passed', () => {
+      mock.timers.tick(3601 * 1000);
+    });
+
+    Then('the new access token has expired', async () => {
+      expect((await agent.get('/tokens').expect(200)).body.accessTokenExpired).to.be.true;
+    });
+  });
 });

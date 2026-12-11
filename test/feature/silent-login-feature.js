@@ -6,6 +6,7 @@ import request from 'supertest';
 
 import { makeIdToken } from '../fixture/cert.js';
 import { createApp } from '../fixture/server.js';
+import { CustomStore } from '../helpers/custom-store.js';
 import { setupDiscovery } from '../helpers/openid-helper.js';
 
 Feature('silent login', () => {
@@ -121,6 +122,78 @@ Feature('silent login', () => {
 
     And('indicate silent login cookie is removed', () => {
       expect(cookies.find((c) => c.name === 'skipSilentLogin')).to.not.be.ok;
+    });
+  });
+
+  Scenario('login hook fails during silent login', () => {
+    before(() => {
+      setupDiscovery();
+    });
+
+    let hookCalls = 0;
+    /** @type {request.Agent} */
+    let agent;
+    Given('an app that attempts silent login with a failing backchannel login hook', () => {
+      agent = request.agent(
+        createApp(
+          auth({
+            secret: '__test_session_secret__',
+            clientID: '__test_client_id__',
+            baseURL: 'http://example.local',
+            issuerBaseURL: 'https://op.example.com',
+            authRequired: false,
+            attemptSilentLogin: true,
+            backchannelLogout: {
+              store: new CustomStore(),
+              onLogin() {
+                hookCalls++;
+                throw new Error('Store is down');
+              },
+            },
+          })
+        )
+      );
+    });
+
+    /** @type {import('supertest').Response} */
+    let response;
+    /** @type {URL} */
+    let authCallUrl;
+    When('user navigates to a page', async () => {
+      response = await agent.get('/tokens');
+    });
+
+    Then('a silent login is attempted', () => {
+      expect(response.statusCode, response.text).to.equal(302);
+      authCallUrl = new URL(response.get('location'));
+      expect(authCallUrl.searchParams.get('prompt'), 'prompt').to.equal('none');
+    });
+
+    When('issuer calls back with code', async () => {
+      nock('https://op.example.com')
+        .post('/oauth/token')
+        .reply(200, {
+          id_token: await makeIdToken({ nonce: authCallUrl.searchParams.get('nonce') }),
+          access_token: randomUUID(),
+          token_type: 'Bearer',
+        });
+
+      response = await agent.get('/callback').query({ code: randomUUID(), state: authCallUrl.searchParams.get('state') });
+    });
+
+    Then('the hook failed and user is redirected back to the page', () => {
+      expect(hookCalls).to.equal(1);
+      expect(response.statusCode, response.text).to.equal(302);
+      expect(response.get('location')).to.equal('/tokens');
+    });
+
+    When('user follows the redirect', async () => {
+      response = await agent.get('/tokens');
+    });
+
+    Then('the page is shown to an anonymous user without another silent login', () => {
+      expect(response.statusCode, response.text).to.equal(200);
+      expect(response.body.isAuthenticated).to.be.false;
     });
   });
 });

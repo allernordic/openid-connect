@@ -22,7 +22,8 @@ declare module '@aller/openid-connect' {
 	 * The verified token is exposed as `req.bearerAuth = { payload, protectedHeader, token }`, and the
 	 * `requiresAuth` family can be chained after this middleware to authorize on its claims. A missing or
 	 * invalid token is rejected with an `UnauthorizedError` (401) whose `headers` carry the `WWW-Authenticate`
-	 * challenge to apply to the response. With `fallthrough: true` a request without a token continues unauthenticated.
+	 * challenge to apply to the response. If the issuer is unavailable, so that the token cannot be verified, the
+	 * request fails with a `ServiceUnavailableError` (503). With `fallthrough: true` a request without a token continues unauthenticated.
 	 *
 	 * */
 	export function requiresBearerAuth(params: BearerAuthParams): import("express").RequestHandler;
@@ -98,6 +99,14 @@ declare module '@aller/openid-connect' {
 		constructor(msg: string, reason?: ForbiddenReason);
 		statusCode: number;
 		reason: ForbiddenReason;
+	}
+	export class ServiceUnavailableError extends Error {
+		/**
+		 * Raised when a request cannot be verified since the issuer is unavailable
+		 * @param options e.g. the error that made the issuer unavailable as `cause`
+		 */
+		constructor(msg: string, options?: ErrorOptions);
+		statusCode: number;
 	}
   /**
    * Authorization parameters for the OIDC authorization request.

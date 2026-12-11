@@ -2,6 +2,7 @@ import { importPKCS8 } from 'jose';
 import {
   discovery,
   buildAuthorizationUrl,
+  buildAuthorizationUrlWithPAR,
   Configuration,
   authorizationCodeGrant,
   refreshTokenGrant,
@@ -33,8 +34,9 @@ export class OpenIDConnectClient {
     this.serverMetadata = serverMetadata;
     this.config = config;
     this.configuration = configuration;
-    if (config.customFetch) {
-      configuration[customFetch] = config.customFetch;
+    const fetchMethod = getFetch(config);
+    if (fetchMethod) {
+      configuration[customFetch] = fetchMethod;
     }
   }
 
@@ -117,9 +119,12 @@ export class OpenIDConnectClient {
   }
 
   /**
+   * Get the URL that starts a login at the issuer. Rejects if the issuer refuses a pushed authorization request
    * @param {URLSearchParams | Record<string, string>} params
+   * @returns {URL | Promise<URL>}
    */
   authorizationUrl(params) {
+    if (this.config.pushedAuthorizationRequests) return buildAuthorizationUrlWithPAR(this.configuration, params);
     return buildAuthorizationUrl(this.configuration, params);
   }
 
@@ -158,12 +163,13 @@ async function createClient(config) {
   debug('Creating client for issuer %s', config.issuerBaseURL);
 
   const timeout = config.httpTimeout && toTimeoutSeconds(config.httpTimeout);
+  const fetchMethod = getFetch(config);
 
   /** @type {import('openid-client').DiscoveryRequestOptions} */
   const discoveryOptions = {
     ...(timeout && { timeout }),
     ...(config.allowInsecureRequests && { execute: [allowInsecureRequests] }),
-    ...(config.customFetch && { [customFetch]: config.customFetch }),
+    ...(fetchMethod && { [customFetch]: fetchMethod }),
   };
 
   const discoveredConfiguration = await discovery(new URL(config.issuerBaseURL), config.clientID, undefined, undefined, discoveryOptions);
@@ -246,6 +252,19 @@ async function createClient(config) {
   const client = new OpenIDConnectClient(config, serverMetadata, configuration);
 
   return { client, issuer: serverMetadata };
+}
+
+/**
+ * Get the fetch method for issuer requests, undefined if the `openid-client` default applies
+ * @param {import('types').ConfigParams} config
+ * @returns {import('openid-client').CustomFetch | undefined}
+ */
+function getFetch(config) {
+  const { httpUserAgent, customFetch: fetchMethod } = config;
+  if (!httpUserAgent) return /** @type {any} */ (fetchMethod);
+
+  return (url, options) =>
+    (fetchMethod || fetch)(url, /** @type {any} */ ({ ...options, headers: { ...options.headers, 'user-agent': httpUserAgent } }));
 }
 
 /**

@@ -237,6 +237,11 @@ export function getConfig(config) {
     throw new TypeError(error.details[0].message);
   }
 
+  // the schema does not validate defaults
+  if (value.pushedAuthorizationRequests && value.clientAuthMethod === 'none') {
+    throw new TypeError('Public PAR clients are not supported.');
+  }
+
   if (warning) {
     debug(warning.message);
   }

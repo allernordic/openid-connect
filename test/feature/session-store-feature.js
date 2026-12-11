@@ -1,0 +1,253 @@
+import { randomUUID } from 'node:crypto';
+
+import { auth, requiresAuth } from '@aller/openid-connect';
+import nock from 'nock';
+import request from 'supertest';
+
+import { makeIdToken, makeProperLogoutToken } from '../fixture/cert.js';
+import { createApp } from '../fixture/server.js';
+import { CustomStore } from '../helpers/custom-store.js';
+import { setupDiscovery, setupJwks } from '../helpers/openid-helper.js';
+
+const ISSUER = 'https://op.example.com/';
+
+Feature('custom session store', () => {
+  beforeEachScenario(() => {
+    nock.cleanAll();
+    setupDiscovery();
+    setupJwks();
+  });
+
+  after(nock.cleanAll);
+
+  Scenario('user logs in again', () => {
+    /** @type {CustomStore} */
+    let store;
+    /** @type {import('express').Application} */
+    let app;
+    let cookie;
+    Given('a logged in user', async () => {
+      store = new CustomStore();
+      app = createStoreApp(store);
+      cookie = await login(app, 'user-1');
+    });
+
+    let newCookie;
+    When('the same user logs in again', async () => {
+      newCookie = await login(app, 'user-1', cookie);
+    });
+
+    Then('the session id is kept', () => {
+      expect(newCookie).to.equal(cookie);
+    });
+
+    When('another user logs in', async () => {
+      newCookie = await login(app, 'user-2', cookie);
+    });
+
+    Then('the session has a new id and the old one is gone', async () => {
+      expect(newCookie).to.not.equal(cookie);
+      expect(await currentUser(app, newCookie)).to.equal('user-2');
+      expect(await currentUser(app, cookie)).to.be.undefined;
+      expect(await store.dbSize()).to.equal(1);
+    });
+  });
+
+  [false, true].forEach((signSessionStoreCookie) => {
+    Scenario(`user logs in with a planted ${signSessionStoreCookie ? 'signed' : 'unsigned'} session cookie`, () => {
+      const planted = 'appSession=known-id';
+
+      /** @type {CustomStore} */
+      let store;
+      /** @type {import('express').Application} */
+      let app;
+      Given('an app with a custom session store', () => {
+        store = new CustomStore();
+        app = createStoreApp(store, { signSessionStoreCookie });
+      });
+
+      let cookie;
+      When('user logs in with a session cookie unknown to the store', async () => {
+        cookie = await login(app, 'user-1', planted);
+      });
+
+      Then('user is logged in with a new session id', async () => {
+        expect(cookie).to.not.include('known-id').and.not.include('undefined');
+        expect(await currentUser(app, cookie)).to.equal('user-1');
+      });
+
+      And('the planted cookie does not give access to the session', async () => {
+        expect(await currentUser(app, planted)).to.be.undefined;
+        expect(await currentUser(app, cookie), 'user after attempt').to.equal('user-1');
+      });
+
+      And('a cookie with another invalid value does not either', async () => {
+        expect(await currentUser(app, 'appSession=undefined')).to.be.undefined;
+        expect(await currentUser(app, 'appSession=other.signature')).to.be.undefined;
+      });
+    });
+  });
+
+  Scenario('user logs in with the cookie of an expired session', () => {
+    /** @type {CustomStore} */
+    let store;
+    /** @type {import('express').Application} */
+    let app;
+    Given('an expired session in the store', async () => {
+      store = new CustomStore();
+      app = createStoreApp(store);
+      await store.set('expired-id', { header: { iat: 1, uat: 1, exp: 2 }, data: { sub: 'user-1' } });
+    });
+
+    let cookie;
+    When('user logs in', async () => {
+      cookie = await login(app, 'user-1', 'appSession=expired-id');
+    });
+
+    Then('the session has a new id and the expired one is removed', async () => {
+      expect(cookie).to.not.include('expired-id');
+      expect(await currentUser(app, cookie)).to.equal('user-1');
+      expect(await store.get('expired-id')).to.be.null;
+    });
+  });
+
+  Scenario('a cookie names the entry of a backchannel logout', () => {
+    /** @type {CustomStore} */
+    let store;
+    /** @type {import('express').Application} */
+    let app;
+    let cookie;
+    Given('a user that is logged out by the issuer', async () => {
+      store = new CustomStore();
+      app = createStoreApp(store);
+      cookie = await login(app, 'user-1');
+      expect(await currentUser(app, cookie)).to.equal('user-1');
+
+      await request(app)
+        .post('/backchannel-logout')
+        .type('form')
+        .send({ logout_token: await makeProperLogoutToken({ payload: { sub: 'user-1' } }) })
+        .expect(204);
+    });
+
+    When('a request presents the logout entry as session id', async () => {
+      expect(await currentUser(app, `appSession=${encodeURIComponent(`${ISSUER}|user-1`)}`)).to.be.undefined;
+    });
+
+    Then('the logout entry is still there', async () => {
+      expect(await store.get(`${ISSUER}|user-1`)).to.be.ok;
+    });
+
+    And('user is still logged out', async () => {
+      expect(await currentUser(app, cookie)).to.be.undefined;
+    });
+  });
+
+  Scenario('store fails when the session is read', () => {
+    /** @type {CustomStore} */
+    let store;
+    /** @type {import('express').Application} */
+    let app;
+    Given('a store that cannot be read', () => {
+      store = new CustomStore();
+      const get = store.get.bind(store);
+      store.get = (key) => (key === 'some-id' ? Promise.reject(new Error('Store is down')) : get(key));
+      app = createStoreApp(store);
+    });
+
+    let cookie;
+    When('user logs in', async () => {
+      cookie = await login(app, 'user-1', 'appSession=some-id');
+    });
+
+    Then('user is logged in with a new session id', async () => {
+      expect(cookie).to.not.include('some-id').and.not.include('undefined');
+      expect(await currentUser(app, cookie)).to.equal('user-1');
+    });
+  });
+});
+
+[undefined, new CustomStore()].forEach((store) => {
+  Feature(`session without id token in ${store ? 'custom' : 'cookie'} session store`, () => {
+    Scenario('anonymous user has a session', () => {
+      /** @type {request.Agent} */
+      let agent;
+      Given('a session without id token', async () => {
+        setupDiscovery();
+        agent = request.agent(createStoreApp(store));
+        await agent.post('/session').send({ cart: 'full' }).expect(200);
+        expect((await agent.get('/session').expect(200)).body).to.deep.equal({ cart: 'full' });
+      });
+
+      Then('user is not authenticated', async () => {
+        const { body } = await agent.get('/tokens').expect(200);
+        expect(body.isAuthenticated).to.be.false;
+        expect(body).to.not.have.property('idTokenClaims');
+      });
+
+      And('has to log in to see protected content', async () => {
+        const response = await agent.get('/protected').expect(302);
+        expect(response.get('location')).to.match(/^https:\/\/op\.example\.com\/authorize/);
+      });
+    });
+  });
+});
+
+/**
+ * @param {CustomStore} [store]
+ * @param {Partial<import('types').ConfigParams['session']>} [session]
+ */
+function createStoreApp(store, session) {
+  return createApp(
+    auth({
+      secret: '__test_session_secret__',
+      clientID: '__test_client_id__',
+      baseURL: 'http://example.local',
+      issuerBaseURL: 'https://op.example.com',
+      authRequired: false,
+      session: { store, ...session },
+      backchannelLogout: !!store,
+    }),
+    requiresAuth()
+  );
+}
+
+/**
+ * @param {import('express').Application} app
+ * @param {string} sub
+ * @param {string} [cookie] session cookie sent by the browser
+ * @returns {Promise<string>} session cookie after login
+ */
+async function login(app, sub, cookie) {
+  let response = await request(app).get('/login').expect(302);
+  const { searchParams } = new URL(response.get('location'));
+  const [transactionCookie] = response.get('set-cookie')[0].split(';');
+
+  nock(ISSUER)
+    .post('/oauth/token')
+    .reply(200, {
+      id_token: await makeIdToken({ sub, nonce: searchParams.get('nonce') }),
+      access_token: randomUUID(),
+      token_type: 'Bearer',
+    });
+
+  response = await request(app)
+    .get('/callback')
+    .query({ code: randomUUID(), state: searchParams.get('state') })
+    .set('cookie', [transactionCookie, cookie].filter(Boolean).join('; '))
+    .expect(302);
+
+  /** @type {any} */
+  const cookies = response.get('set-cookie');
+  return cookies.map((c) => c.split(';')[0]).find((c) => c.startsWith('appSession='));
+}
+
+/**
+ * @param {import('express').Application} app
+ * @param {string} cookie
+ * @returns {Promise<string | undefined>} subject of the logged in user
+ */
+async function currentUser(app, cookie) {
+  const response = await request(app).get('/tokens').set('cookie', cookie).expect(200);
+  return response.body.idTokenClaims?.sub;
+}

@@ -471,6 +471,19 @@ describe('get config', () => {
     expect(result.clientAuthMethod).to.equal('none');
   });
 
+  ['none', undefined].forEach((clientAuthMethod) => {
+    it(`should not allow pushed authorization requests from a public client with clientAuthMethod ${clientAuthMethod}`, () => {
+      expect(() =>
+        getConfig({
+          ...defaultConfig,
+          clientSecret: undefined,
+          clientAuthMethod: /** @type {any} */ (clientAuthMethod),
+          pushedAuthorizationRequests: true,
+        })
+      ).to.throw(TypeError, 'Public PAR clients are not supported.');
+    });
+  });
+
   it('should allow code flow with explicit clientAuthMethod "none" (public client with PKCE)', () => {
     /** @type {Partial<import('types').ConfigParams>} */
     const config = {

@@ -57,11 +57,8 @@ export class RequestContext {
   }
 
   get idTokenClaims() {
-    try {
-      return this.session.getClaims();
-    } catch {
-      return undefined;
-    }
+    if (!this.idToken) return undefined;
+    return this.session.getClaims();
   }
 
   get user() {
@@ -254,30 +251,36 @@ export class ResponseContext {
       const authVerification = {
         nonce: randomNonce(),
         state: encodeState(stateValue),
-        ...(max_age && { max_age }),
+        ...(max_age !== undefined && max_age !== null && { max_age }),
       };
-
-      const usePKCE = response_type.includes('code');
-      if (usePKCE) {
-        debug('response_type includes code, the authorization request will use PKCE');
-        authVerification.code_verifier = randomPKCECodeVerifier();
-      }
 
       /** @type {Record<string, any>} */
       const authParams = {
         ...authOptions.authorizationParams,
         ...authVerification,
-        ...(usePKCE && {
-          code_challenge_method: 'S256',
-          code_challenge: await calculatePKCECodeChallenge(authVerification.code_verifier),
-        }),
       };
+
+      if (response_type.includes('code')) {
+        debug('response_type includes code, the authorization request will use PKCE');
+        // the verifier is a secret that must not be part of the authorization request, only its challenge
+        authVerification.code_verifier = randomPKCECodeVerifier();
+        authParams.code_challenge_method = 'S256';
+        authParams.code_challenge = await calculatePKCECodeChallenge(authVerification.code_verifier);
+      }
 
       await transient.setTransactionCookie(res, JSON.stringify(authVerification), {
         sameSite: response_mode === 'form_post' ? 'none' : config.transactionCookie.sameSite,
       });
 
-      const authorizationUrl = client.authorizationUrl(authParams);
+      let authorizationUrl;
+      try {
+        authorizationUrl = await client.authorizationUrl(authParams);
+      } catch (err) {
+        if (!authOptions.silent) throw err;
+        debug('silent login failed, continuing as anonymous: %o', err);
+        return this.#next();
+      }
+
       debug('redirecting to %s', authorizationUrl);
       res.redirect(authorizationUrl.toString());
     } catch (err) {
@@ -389,7 +392,7 @@ export class ResponseContext {
       if (currentSub && newSub !== currentSub) {
         await this.cookieApi.replaceSession(newSession);
       } else if (currentSession && !currentSub && newSub) {
-        const mergedSession = new Session(currentSession.getSessionData(), currentSession.headers);
+        const mergedSession = new Session(structuredClone(currentSession.getSessionData()), currentSession.headers);
         await this.cookieApi.replaceSession(mergedSession.update(newSession));
       } else {
         this.session = newSession;
@@ -400,13 +403,14 @@ export class ResponseContext {
         this.session.decorate(updatedSession);
       }
 
-      this.#res.oidc.resumeSilentLogin();
-
       if (req.oidc.isAuthenticated() && this.hasBackchannelLogout && this.backchannelLogoutOptions.onLogin !== false) {
         await (this.backchannelLogoutOptions.onLogin || onLogin)(req, config);
       }
 
       await this.cookieApi.setSessionCookie();
+
+      // last, a failed login that resumes silent login would be attempted over and over again
+      this.#res.oidc.resumeSilentLogin();
     } catch (err) {
       if (!state?.attemptingSilentLogin) {
         // a login rejected after its session was assigned, e.g. by afterCallback, must not stay logged in
@@ -463,7 +467,7 @@ export class ResponseContext {
           throw new Error('No JWKS URI found in issuer metadata');
         }
 
-        const jwks = getRemoteJWKSet(jwksUri);
+        const jwks = getRemoteJWKSet(jwksUri, config.httpUserAgent);
 
         const { payload, protectedHeader } = await jwtVerify(logoutToken, jwks, {
           issuer: issuer.issuer,

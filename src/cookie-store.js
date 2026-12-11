@@ -2,7 +2,15 @@ import { AssertionError } from 'node:assert';
 
 import { parseCookie, stringifySetCookie } from 'cookie';
 
-import { COOKIES, SESSION, SET_SESSION_COOKIE, SESSION_ID, REGENERATED_SESSION_ID, MAX_COOKIE_SIZE } from './constants.js';
+import {
+  COOKIES,
+  SESSION,
+  SET_SESSION_COOKIE,
+  SESSION_ID,
+  STORED_SESSION_ID,
+  REGENERATED_SESSION_ID,
+  MAX_COOKIE_SIZE,
+} from './constants.js';
 import { getEncryptionKeyStore, getSigningKeyStore, verifyCookie, signCookie, encrypt, decrypt } from './crypto.js';
 import { Debug } from './debug.js';
 import { StoredSession } from './session.js';
@@ -320,18 +328,34 @@ export class CustomCookieStore extends DefaultCookieStore {
    * @returns {Promise<import('./session.js').Session>}
    */
   async getSession(req) {
-    const sessionCookieValue = this.getCookie(req);
-    if (!sessionCookieValue) {
-      req[SESSION_ID] = await this.config.session.genid(req);
-      return;
+    const storedSession = await this.#readSession(req);
+    if (storedSession) {
+      req[SESSION_ID] = req[STORED_SESSION_ID];
+      req[SESSION] = storedSession;
+      return storedSession;
     }
+
+    // never reuse the id from a cookie without a valid session, it may be planted to get access to the session after login
+    req[SESSION_ID] = await this.config.session.genid(req);
+  }
+
+  /**
+   * Read the session that the request cookie refers to
+   * @param {import('express').Request} req
+   * @returns {Promise<import('./session.js').Session | undefined>}
+   */
+  async #readSession(req) {
+    const sessionCookieValue = this.getCookie(req);
+    if (!sessionCookieValue) return;
 
     try {
       const sessionData = await this.get(sessionCookieValue);
-      req[SESSION_ID] = sessionData.sessionId;
+      // the store may be shared, e.g. with backchannel logout entries
+      if (!sessionData?.data) return;
+
+      req[STORED_SESSION_ID] = sessionData.sessionId;
       const storedSession = new StoredSession(sessionData.data, sessionData.header);
       storedSession.assertExpired(this.config.session.rollingDuration, Number(this.config.session.absoluteDuration));
-      req[SESSION] = storedSession;
       return storedSession;
     } catch (err) {
       if (err instanceof AssertionError) {
@@ -355,6 +379,7 @@ export class CustomCookieStore extends DefaultCookieStore {
       if (!verifiedId && !requireSignedSessionStoreCookie) {
         verifiedId = id;
       }
+      if (!verifiedId) return;
     }
 
     const storedSession = await this.store.get(verifiedId);
@@ -369,22 +394,21 @@ export class CustomCookieStore extends DefaultCookieStore {
    * @param {import('express').Request} req
    */
   async set(req) {
-    const sessionName = this.sessionName;
-    const sessionId = req[SESSION_ID];
-    const regenSessionId = req[REGENERATED_SESSION_ID];
+    const sessionId = req[REGENERATED_SESSION_ID] || req[SESSION_ID];
+    const storedSessionId = req[STORED_SESSION_ID];
 
     /** @type {import('./session.js').Session} */
     const session = req[SESSION];
 
     const currentSessionData = session?.getSessionData();
-    if (req[COOKIES]?.[sessionName] && (regenSessionId || !currentSessionData)) {
-      await this.store.destroy(sessionId);
+    if (storedSessionId && (storedSessionId !== sessionId || !currentSessionData)) {
+      await this.store.destroy(storedSessionId);
     }
     if (currentSessionData) {
       const { iat, uat } = session.getSessionHeaders();
       const exp = this.calculateExp(iat, uat);
 
-      await this.store.set(regenSessionId || sessionId, {
+      await this.store.set(sessionId, {
         header: { iat, uat, exp },
         data: currentSessionData,
         cookie: {

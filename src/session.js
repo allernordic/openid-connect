@@ -65,7 +65,7 @@ export class Session {
     this.expires_at = expires_at;
 
     if (!expires_at && expires_in && typeof expires_in === 'number') {
-      this.expires_at = this.headers.iat + this.expires_in;
+      this.expires_at = (this.headers.iat ?? epoch()) + this.expires_in;
     }
 
     /**

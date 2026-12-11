@@ -283,13 +283,17 @@ import { setupDiscovery } from '../helpers/openid-helper.js';
       let session;
       Given('a session without a user', async () => {
         agent = createAgent({
-          afterCallback() {
+          afterCallback(_req, _res, newSession) {
+            newSession.cart.push('rejected');
             throw new Error('Not welcome');
           },
         });
-        await agent.post('/session').send({ cart: 'full' }).expect(200);
+        await agent
+          .post('/session')
+          .send({ cart: ['full'] })
+          .expect(200);
         session = (await agent.get('/session').expect(200)).body;
-        expect(session).to.deep.equal({ cart: 'full' });
+        expect(session).to.deep.equal({ cart: ['full'] });
       });
 
       When('a silent login is rejected', async () => {

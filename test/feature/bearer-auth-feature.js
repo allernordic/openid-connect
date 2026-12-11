@@ -6,7 +6,7 @@ import express from 'express';
 import nock from 'nock';
 import request from 'supertest';
 
-import { makeIdToken } from '../fixture/cert.js';
+import { JWT, makeIdToken } from '../fixture/cert.js';
 import { setupDiscovery, setupJwks } from '../helpers/openid-helper.js';
 import { createStalledFetch, mockAbortTimeout } from '../helpers/stalled-fetch.js';
 
@@ -302,8 +302,8 @@ Feature('Bearer authentication', () => {
       response = await request(app).get('/api').set('authorization', `Bearer ${token}`);
     });
 
-    Then('it is rejected with 401', () => {
-      expect(response.status).to.equal(401);
+    Then('it is answered with 503', () => {
+      expect(response.status).to.equal(503);
     });
 
     When('the issuer becomes reachable and the request is retried', async () => {
@@ -353,10 +353,10 @@ Feature('Bearer authentication', () => {
 
     /** @type {import('supertest').Response} */
     let response;
-    Then('it is rejected with 401 when discovery times out after 5 seconds', async () => {
+    Then('it is answered with 503 when discovery times out after 5 seconds', async () => {
       mock.timers.tick(5000);
       response = await pending;
-      expect(response.status).to.equal(401);
+      expect(response.status).to.equal(503);
     });
 
     When('the issuer recovers and the request is retried', async () => {
@@ -411,10 +411,10 @@ Feature('Bearer authentication', () => {
       expect(settled).to.be.false;
     });
 
-    And('it is rejected with 401 when discovery times out after 10 seconds', async () => {
+    And('it is answered with 503 when discovery times out after 10 seconds', async () => {
       mock.timers.tick(1);
       const response = await pending;
-      expect(response.status).to.equal(401);
+      expect(response.status).to.equal(503);
     });
   });
 
@@ -429,8 +429,8 @@ Feature('Bearer authentication', () => {
       response = await request(createApi()).get('/api').set('authorization', `Bearer ${token}`);
     });
 
-    Then('the request is rejected with 401', () => {
-      expect(response.status).to.equal(401);
+    Then('the request is answered with 503', () => {
+      expect(response.status).to.equal(503);
     });
 
     When('the discovery document lacks an issuer', async () => {
@@ -439,8 +439,8 @@ Feature('Bearer authentication', () => {
       response = await request(createApi()).get('/api').set('authorization', `Bearer ${token}`);
     });
 
-    Then('the request is also rejected with 401', () => {
-      expect(response.status).to.equal(401);
+    Then('the request is also answered with 503', () => {
+      expect(response.status).to.equal(503);
     });
 
     When('the discovery document lacks a JWKS URI', async () => {
@@ -449,7 +449,73 @@ Feature('Bearer authentication', () => {
       response = await request(createApi()).get('/api').set('authorization', `Bearer ${token}`);
     });
 
-    Then('the request is rejected with 401 as well', () => {
+    Then('the request is answered with 503 as well', () => {
+      expect(response.status).to.equal(503);
+    });
+  });
+
+  Scenario('issuer keys cannot be fetched', () => {
+    const issuer = 'https://keysdown.example.com/';
+    after(nock.cleanAll);
+
+    /** @type {import('express').Application} */
+    let app;
+    /** @type {string} */
+    let token;
+    Given('an API whose issuer fails to serve its keys', async () => {
+      setupDiscovery(issuer);
+      nock(issuer).get('/.well-known/jwks.json').reply(500);
+      app = createApi({ issuerBaseURL: issuer });
+      token = await makeIdToken({ aud: AUDIENCE, iss: issuer });
+    });
+
+    /** @type {import('supertest').Response} */
+    let response;
+    When('a request presents a valid bearer token', async () => {
+      response = await request(app).get('/api').set('authorization', `Bearer ${token}`);
+    });
+
+    Then('it is answered with 503 without blaming the token', () => {
+      expect(response.status).to.equal(503);
+      expect(response.headers).to.not.have.property('www-authenticate');
+    });
+
+    When('the keys are malformed', async () => {
+      nock(issuer).get('/.well-known/jwks.json').reply(200, { keys: 'none' });
+      response = await request(app).get('/api').set('authorization', `Bearer ${token}`);
+    });
+
+    Then('it is also answered with 503', () => {
+      expect(response.status).to.equal(503);
+    });
+
+    When('the issuer recovers and the request is retried', async () => {
+      setupJwks(issuer);
+      response = await request(app).get('/api').set('authorization', `Bearer ${token}`);
+    });
+
+    Then('the request succeeds', () => {
+      expect(response.status).to.equal(200);
+    });
+
+    When('a request presents a token signed with a key unknown to the issuer', async () => {
+      const header = Buffer.from(JSON.stringify({ alg: 'RS256', kid: 'unknown' })).toString('base64url');
+      response = await request(app)
+        .get('/api')
+        .set('authorization', `Bearer ${[header, ...token.split('.').slice(1)].join('.')}`);
+    });
+
+    Then('it is rejected with 401', () => {
+      expect(response.status).to.equal(401);
+      expect(response.headers['www-authenticate']).to.equal('Bearer error="invalid_token"');
+    });
+
+    When('a request presents a token with a symmetric signature', async () => {
+      const forged = JWT.sign({ sub: 'attacker', aud: AUDIENCE, iss: issuer }, 'secret');
+      response = await request(app).get('/api').set('authorization', `Bearer ${forged}`);
+    });
+
+    Then('it is rejected with 401 as well', () => {
       expect(response.status).to.equal(401);
     });
   });

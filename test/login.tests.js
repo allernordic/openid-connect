@@ -319,6 +319,25 @@ describe('auth', () => {
     expect(fetchFromAuthCookie(res, 'code_verifier')).to.be.ok;
   });
 
+  ['code', 'code id_token'].forEach((response_type) => {
+    it(`should not disclose the PKCE code verifier to the browser when response_type is ${response_type}`, async () => {
+      const server = createApp(
+        auth({
+          ...defaultConfig,
+          clientSecret: '__test_client_secret__',
+          authorizationParams: { response_type: /** @type {any} */ (response_type) },
+        })
+      );
+      const res = await request(server).get('/login');
+      expect(res.statusCode, res.text).to.equal(302);
+
+      const verifier = fetchFromAuthCookie(res, 'code_verifier');
+      expect(verifier).to.be.ok;
+      expect(new URL(res.headers.location).searchParams.has('code_verifier')).to.be.false;
+      expect(res.headers.location).to.not.include(verifier);
+    });
+  });
+
   it('should carry max_age in the transaction cookie', async () => {
     const server = createApp(
       auth({

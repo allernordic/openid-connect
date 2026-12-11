@@ -21,6 +21,7 @@ Inspired and borrowed from [express-openid-connect](https://www.npmjs.com/packag
   - [`requiresBearerAuth(params)`](#requiresbearerauthparams)
   - [`attemptSilentLogin()`](#attemptsilentlogin)
   - [`UnauthorizedError`](#unauthorizederror)
+  - [`ServiceUnavailableError`](#serviceunavailableerror)
   - [`ForbiddenError`](#forbiddenerror)
   - [`OpenIDConnectError`](#openidconnecterror)
   - [`OpenIDConnectBadRequest`](#openidconnectbadrequest)
@@ -118,7 +119,7 @@ All options are validated with a schema when `auth()` is called; an invalid or m
 - `clientAssertionSigningAlg`: algorithm for the client assertion JWT, sent as `token_endpoint_auth_signing_alg`. Defaults to `RS256` when `clientAssertionSigningKey` is a PEM string or `Buffer`, otherwise `openid-client` derives it from the key, or uses `HS256` for `client_secret_jwt`
 - `idTokenSigningAlg`: expected id token algorithm, default `RS256`. `none` is rejected
 - `clockTolerance`: clock skew tolerance in seconds for token verification, default `60`
-- `pushedAuthorizationRequests`: send a pushed authorization request to the issuer before redirecting the user, default `false`
+- `pushedAuthorizationRequests`: send a pushed authorization request to the issuer before redirecting the user, default `false`. Requires client authentication, i.e. a `clientSecret` or `clientAssertionSigningKey`
 - `authRequired`: apply `requiresAuth()` to every route after `auth()`, default `true`. Set to `false` and protect routes individually
 - `errorOnRequiredAuth`: answer an anonymous request with a 401 `UnauthorizedError` instead of redirecting to login, default `false`. Can be overridden per `requiresAuth` middleware
 - `attemptSilentLogin`: try a `prompt=none` login on the first unauthenticated HTML request, default `false`
@@ -145,7 +146,7 @@ All options are validated with a schema when `auth()` is called; an invalid or m
   - `rollingDuration`: idle time in seconds before the user is logged out, default `86400` (1 day). Must be `false` when `rolling` is `false`
   - `absoluteDuration`: seconds after login when the user is logged out regardless of activity, default `604800` (7 days). `false` disables it, but only when `rolling` is `true`
   - `store`: custom session store with `get`, `set` and `destroy`. Callback based express-session stores and promise based stores both work. The cookie then only holds the session id
-  - `genid`: `(req) => string` generating the session id for a custom store, default 16 random bytes as hex. Use a cryptographically strong value or enable `signSessionStoreCookie`
+  - `genid`: `(req) => string` generating the session id for a custom store, default 16 random bytes as hex. Use a cryptographically strong value or enable `signSessionStoreCookie`. A login always gets a new id unless the same user is already logged in
   - `signSessionStoreCookie`: HMAC sign the session id cookie used with a custom store, default `false`
   - `requireSignedSessionStoreCookie`: reject unsigned session id cookies, defaults to `signSessionStoreCookie`. Set to `false` temporarily when turning on signing, so existing sessions can roll over
   - `cookie`: attributes passed to `res.cookie()`
@@ -214,13 +215,17 @@ Returns a middleware that runs `res.oidc.silentLogin()` for unauthenticated requ
 
 Error with `statusCode: 401` passed to `next()` when authentication is required and missing. `headers` holds response headers the error handler should apply, e.g. the `WWW-Authenticate` challenge set by `requiresBearerAuth`.
 
+### `ServiceUnavailableError`
+
+Error with `statusCode: 503` passed to `next()` by `requiresBearerAuth` when a token cannot be verified because discovery or the keys of the issuer are unavailable. `cause` is the underlying error.
+
 ### `ForbiddenError`
 
 Error with `statusCode: 403` passed to `next()` when an authenticated request fails a claim check. `reason` describes what failed, `{ claim, expected, actual }` for the built in checks. Construct it yourself in a `claimCheck` predicate to reject with a custom reason.
 
 ### `OpenIDConnectError`
 
-Error with `statusCode: 400` passed to `next()` when the issuer answers a login with an OAuth error. `error`, `error_description` and `error_uri` are the values sent by the issuer and `state` is the verified login state, see [Handling a denied login](#handling-a-denied-login).
+Error with `statusCode: 400` passed to `next()` when the issuer calls back with an OAuth error. `error`, `error_description` and `error_uri` are the values sent by the issuer and `state` is the verified login state, see [Handling a denied login](#handling-a-denied-login).
 
 ### `OpenIDConnectBadRequest`
 
@@ -283,7 +288,7 @@ function localPath(value) {
 
 ## Protecting APIs with bearer tokens
 
-`requiresBearerAuth` guards JSON API routes with an OAuth2 bearer access token (JWT), independent of the cookie session `auth()` maintains — for cross-origin AJAX callers or other services. Tokens are verified against the issuer's JWKS (resolved via OIDC discovery on first use and cached) and must match the configured audience. The verified token is exposed as `req.bearerAuth = { payload, protectedHeader, token }`; failures call `next()` with an `UnauthorizedError` (`statusCode: 401`) whose `headers` carry an RFC 6750 `WWW-Authenticate` challenge, so pair it with a JSON error handler that applies `err.headers`. With `fallthrough: true` a request without a bearer token continues to the next handler unauthenticated (`req.bearerAuth` unset) instead of failing, so other auth methods can be chained after this one — a presented-but-invalid token is still rejected.
+`requiresBearerAuth` guards JSON API routes with an OAuth2 bearer access token (JWT), independent of the cookie session `auth()` maintains — for cross-origin AJAX callers or other services. Tokens are verified against the issuer's JWKS (resolved via OIDC discovery on first use and cached) and must match the configured audience. The verified token is exposed as `req.bearerAuth = { payload, protectedHeader, token }`; failures call `next()` with an `UnauthorizedError` (`statusCode: 401`) whose `headers` carry an RFC 6750 `WWW-Authenticate` challenge, so pair it with a JSON error handler that applies `err.headers`. If the issuer is unavailable the token cannot be verified, and the request fails with a `ServiceUnavailableError` (`statusCode: 503`) instead, since the token may be valid. With `fallthrough: true` a request without a bearer token continues to the next handler unauthenticated (`req.bearerAuth` unset) instead of failing, so other auth methods can be chained after this one — a presented-but-invalid token is still rejected.
 
 The `requiresAuth` family (`requiresAuth`, `claimEquals`, `claimIncludes`, `claimCheck`) recognizes a bearer-authenticated request, so claim checks can be chained after `requiresBearerAuth` — they then operate on the verified token claims, which take precedence over a session identity when both are present.
 
@@ -414,10 +419,17 @@ Sessions whose cookie no secret in the list can decrypt are silently dropped, an
 
 ## Differences from `express-openid-connect`
 
-Compared against `express-openid-connect` v3, which is built on the same `openid-client` v6 / `jose` v6 stack:
+Compared against `express-openid-connect` v3.4, which is built on the same `openid-client` v6 / `jose` v6 stack:
 
-- ESM only (upstream is CommonJS). Express 5 compatible, Node ≥ 22.
+- ESM only, Node ≥ 22. Upstream is CommonJS and also supports Node 20.
+- The default login flow is `response_type: 'code'`, and `id_token` alone is rejected. Upstream defaults to `id_token` with `response_mode: 'form_post'`.
 - `baseURL: 'autodetect'` resolves from the request at runtime — no need to hard-code the public URL or set a `BASE_URL` env var.
-- `session.store` accepts promise based stores in addition to callback based express-session compatible stores (instantiated with `auth`, e.g. `memorystore(auth)`).
+- A failed claim check answers an authenticated user with a 403 `ForbiddenError` that says what failed. Upstream sends the user to log in again.
+- `claimIncludesAny`, the `ignoreCase` and `trim` claim options, and `errorOnRequiredAuth` per middleware.
+- A denied login is passed to the error handler as an `OpenIDConnectError` with the verified login state as `err.state`.
+- A login rejected by `afterCallback` ends without a session. Upstream restores the previous session.
+- `session.store` accepts any promise based store. Callback based stores must extend `auth.Store`, as express-session compatible stores instantiated with `auth` do, e.g. `memorystore(auth)`. Upstream inspects the store methods to tell the two apart, which fails for methods that only pass on the promise of another client.
 - `requiresBearerAuth` protects JSON APIs with issuer/JWKS-verified bearer access tokens (the [express-oauth2-jwt-bearer](https://www.npmjs.com/package/express-oauth2-jwt-bearer) use case) without a second package — and the `requiresAuth` family recognizes bearer-authenticated requests, so cookie and bearer auth compose on the same routes.
 - No Auth0-specific defaults, env vars, or helpers — generic OIDC only.
+
+Upstream features that are not available here: mTLS client authentication, signed request objects (JAR), token exchange, and session expiry set by the issuer with the `session_expiry` claim.

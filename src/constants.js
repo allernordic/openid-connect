@@ -4,6 +4,10 @@ export const REGENERATED_SESSION_ID = Symbol('regenerated_session_id');
 export const SESSION = Symbol('session');
 export const SESSION_ID = Symbol('session_id');
 /**
+ * Id of the session that was read from the custom store, if any
+ */
+export const STORED_SESSION_ID = Symbol('stored_session_id');
+/**
  * Session store api pointer
  */
 export const SESSION_STORE = Symbol('session store');

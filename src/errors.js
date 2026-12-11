@@ -51,3 +51,15 @@ export class ForbiddenError extends Error {
     this.reason = reason;
   }
 }
+
+export class ServiceUnavailableError extends Error {
+  /**
+   * Raised when a request cannot be verified since the issuer is unavailable
+   * @param {string} msg
+   * @param {ErrorOptions} [options] e.g. the error that made the issuer unavailable as `cause`
+   */
+  constructor(msg, options) {
+    super(msg, options);
+    this.statusCode = 503;
+  }
+}

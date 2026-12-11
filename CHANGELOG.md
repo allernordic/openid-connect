@@ -2,18 +2,35 @@
 
 ## v2.1.0
 
+### Security
+
+Upgrading is recommended for all apps, and in particular for those with a custom `session.store`. Affects v0.0.4 through v2.0.0.
+
+- harden PKCE handling in the login redirect
+- harden session id handling with a custom `session.store`
+- harden back-channel logout when logout entries share the `session.store`
+
 ### Additions
 
 - export the `OpenIDConnectError` and `OpenIDConnectBadRequest` classes, so error handlers can use `instanceof`
+- `ServiceUnavailableError` with `statusCode: 503`, see `requiresBearerAuth` under fixes
 - `requiresBearerAuth` takes a `httpTimeout` option, the discovery timeout in milliseconds, default `5000`
 
 ### Fixes
 
+- `pushedAuthorizationRequests` pushes the authorization request to the issuer and redirects with the returned `request_uri`. The option only checked that the issuer supports it, the parameters were still sent in the redirect
+- `pushedAuthorizationRequests` without `clientSecret` or `clientAssertionSigningKey` throws at startup. It was only rejected for an explicit `clientAuthMethod: 'none'`
+- `req.oidc.isAuthenticated()` is `false` for a session without an id token
+- `httpUserAgent` is sent in requests to the issuer, it was ignored
 - `httpTimeout` is honoured. Discovery read the milliseconds as seconds, so the default `5000` waited 83 minutes on a stalled issuer, and token, refresh, and userinfo requests ignored it and timed out after 30 seconds. All of them now time out after 5 seconds by default
 - `clockTolerance` is honoured when verifying the id token at login and refresh. It was always 30 seconds; the default is now the documented 60 seconds
 - `requiresBearerAuth` discovery times out after `httpTimeout`. It had no timeout, so one stalled request held up every bearer request. The next request after a timeout retries discovery
+- `requiresBearerAuth` answers 503 instead of 401 `invalid_token` when discovery or the keys of the issuer are unavailable, so that clients do not discard a valid token. A token that fails verification is still answered with 401
+- `max_age: 0` is verified when the user returns from the issuer, as other values are
+- the access token expiry is right after a refresh without a new id token. From the next request on the expiry was calculated from the original login, so `isExpired()` was `true` for a fresh token, and an app that refreshes expired tokens did so on every request
 - `discoveryCacheMaxAge` is tracked per `auth()` configuration. The age was shared, so with several configurations one could keep another's discovery document from expiring
 - a silent login rejected by `afterCallback` keeps the session the user already had, if any. With a custom session store the rejected session replaced it, or the user was logged out, and a rejected login of an anonymous user left an unused session in the store
+- fix redirect loop: a silent login that failed in the `backchannelLogout.onLogin` hook was attempted again on every page view. Silent login is now resumed only after a login has succeeded
 
 ## v2.0.0
 

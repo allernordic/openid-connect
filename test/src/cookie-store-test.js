@@ -43,7 +43,7 @@ describe('cookie store', () => {
           return { header: { iat: 1, uat: 1, exp: 2 }, data: {} };
         },
       });
-      const store = new CustomCookieStore({ session: { name: 'test', store: expiredStore, cookie: {} } });
+      const store = new CustomCookieStore({ session: { name: 'test', store: expiredStore, cookie: {}, genid: () => 'new-id' } });
       const req = /** @type {any} */ ({ get: () => 'test=some-session-id' });
 
       expect(await store.getSession(req)).to.be.undefined;
@@ -55,7 +55,7 @@ describe('cookie store', () => {
           throw new Error('store is down');
         },
       });
-      const store = new CustomCookieStore({ session: { name: 'test', store: brokenStore, cookie: {} } });
+      const store = new CustomCookieStore({ session: { name: 'test', store: brokenStore, cookie: {}, genid: () => 'new-id' } });
       const req = /** @type {any} */ ({ get: () => 'test=some-session-id' });
 
       expect(await store.getSession(req)).to.be.undefined;
