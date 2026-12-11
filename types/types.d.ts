@@ -320,15 +320,16 @@ interface BackchannelLogoutOptions {
    * When {@link backchannelLogout} is enabled all requests that have a session
    * will be checked for a previous Back-Channel logout. By default, this
    * uses the `sub` and the `sid` (if available) from the session's ID token to look up a previous logout and
-   * logs the user out if one is found.
+   * logs the user out if one is found that came after the login.
    *
    * You can override this to implement your own Back-Channel Logout logic
    */
   isLoggedOut?: false | ((req: Request, config: ConfigParams) => Promise<boolean> | boolean);
 
   /**
-   * When {@link backchannelLogout} is enabled, upon successful login the SDK will remove any existing Back-Channel
-   * logout entries for the same `sub`, to prevent the user from being logged out by an old Back-Channel logout.
+   * When {@link backchannelLogout} is enabled, upon successful login the SDK keeps an earlier Back-Channel
+   * logout for the same `sub` or `sid` from ending the new login. Sessions from before the logout stay logged out.
+   * With a custom {@link isLoggedOut} the logout entries are removed.
    *
    * You can override this to implement your own Back-Channel Logout logic
    */

@@ -70,8 +70,12 @@ export function createApp(router, protect, path) {
     res.json(response);
   });
 
-  app.use('/refresh', async (req, res) => {
-    await req.oidc?.accessToken?.refresh();
+  app.use('/refresh', async (req, res, next) => {
+    try {
+      await req.oidc?.accessToken?.refresh();
+    } catch (err) {
+      return next(err);
+    }
     return res.redirect(307, String(req.query.return_to ?? '/'));
   });
 

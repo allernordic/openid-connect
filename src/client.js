@@ -313,24 +313,40 @@ function validateConfiguration(config, serverMetadata) {
   }
 }
 
-/** @type {Map<import('types').ConfigParams, {client: ReturnType<createClient>, timestamp: number}>} */
+/**
+ * Longest time in milliseconds to wait between discovery attempts when the issuer is unavailable
+ */
+const DISCOVERY_RETRY_INTERVAL = 30 * 1000;
+
+/** @type {Map<import('types').ConfigParams, {client: ReturnType<createClient>, expires: number}>} */
 const cache = new Map();
 
 /**
- * Get client
+ * Get client for the issuer. Rejects if the issuer is unavailable, unless it has been discovered before
  * @param {import('types').ConfigParams} config config
  * @returns {ReturnType<createClient>}
  */
 export function getClient(config) {
   const now = Date.now();
   const cached = cache.get(config);
-  if (cached && now < cached.timestamp + config.discoveryCacheMaxAge) {
+  if (cached && now < cached.expires) {
     return cached.client;
   }
-  const client = createClient(config).catch((e) => {
-    cache.delete(config);
-    throw e;
+
+  /** @type {{client: ReturnType<createClient>, expires: number}} */
+  const entry = { client: undefined, expires: now + config.discoveryCacheMaxAge };
+  entry.client = createClient(config).catch(async (err) => {
+    try {
+      if (!cached) throw err;
+      const previous = await cached.client;
+      debug('Discovery failed for %s, using the previous discovery document: %s', config.issuerBaseURL, err.message);
+      entry.expires = Date.now() + Math.min(config.discoveryCacheMaxAge, DISCOVERY_RETRY_INTERVAL);
+      return previous;
+    } catch {
+      if (cache.get(config) === entry) cache.delete(config);
+      throw err;
+    }
   });
-  cache.set(config, { client, timestamp: now });
-  return client;
+  cache.set(config, entry);
+  return entry.client;
 }

@@ -145,7 +145,7 @@ All options are validated with a schema when `auth()` is called; an invalid or m
   - `rolling`: extend the session on every request, default `true`. `false` gives an absolute session that ends a fixed time after login
   - `rollingDuration`: idle time in seconds before the user is logged out, default `86400` (1 day). Must be `false` when `rolling` is `false`
   - `absoluteDuration`: seconds after login when the user is logged out regardless of activity, default `604800` (7 days). `false` disables it, but only when `rolling` is `true`
-  - `store`: custom session store with `get`, `set` and `destroy`. Callback based express-session stores and promise based stores both work. The cookie then only holds the session id
+  - `store`: custom session store with `get`, `set` and `destroy`. Callback based express-session stores and promise based stores both work. The cookie then only holds the session id. An error from the store is passed to `next()`
   - `genid`: `(req) => string` generating the session id for a custom store, default 16 random bytes as hex. Use a cryptographically strong value or enable `signSessionStoreCookie`. A login always gets a new id unless the same user is already logged in
   - `signSessionStoreCookie`: HMAC sign the session id cookie used with a custom store, default `false`
   - `requireSignedSessionStoreCookie`: reject unsigned session id cookies, defaults to `signSessionStoreCookie`. Set to `false` temporarily when turning on signing, so existing sessions can roll over
@@ -161,11 +161,11 @@ All options are validated with a schema when `auth()` is called; an invalid or m
   - `sameSite`: `Lax`, `Strict` or `None`, defaults to `session.cookie.sameSite`. `response_mode: 'form_post'` forces `None` on this cookie
 - `backchannelLogout`: default `false`. `true` enables the `POST /backchannel-logout` route with the default hooks, an object configures them. Enabling it requires a `backchannelLogout.store`, or a `session.store` to reuse, or custom `isLoggedOut` and `onLogoutToken` hooks
   - `store`: store for logout entries with `get`, `set` and `destroy`. Falls back to `session.store`
-  - `onLogoutToken`: `(decodedToken, config) => void`. Default stores an entry per `sid` and per `sub` from the logout token
-  - `isLoggedOut`: `(req, config) => boolean`, checked on every authenticated request. Default looks up the session's `sid` and `sub` in the store. `false` disables the check
-  - `onLogin`: `(req, config) => void`. Default removes stale logout entries for the `sub` on successful login. `false` disables it
+  - `onLogoutToken`: `(decodedToken, config) => void`. Default stores an entry per `sid` and per `sub` from the logout token, with the time of the logout as `loggedOutAt`
+  - `isLoggedOut`: `(req, config) => boolean`, checked on every authenticated request. Default looks up the session's `sid` and `sub` in the store, and ends sessions from before the logout. `false` disables the check
+  - `onLogin`: `(req, config) => void`. Default keeps an earlier logout from ending the new login, sessions from before the logout stay logged out. With a custom `isLoggedOut` it removes the logout entries for the `sid` and `sub`. `false` disables it
   - `isInsecure`: skip logout token signature verification. Tests only
-- `discoveryCacheMaxAge`: milliseconds to cache the issuer discovery document, default `600000` (10 min)
+- `discoveryCacheMaxAge`: milliseconds to cache the issuer discovery document, default `600000` (10 min). If the issuer is unavailable when it expires the previous document is used until discovery succeeds
 - `httpTimeout`: timeout in milliseconds for requests to the issuer, default `5000`, at least `500`
 - `httpUserAgent`: `User-Agent` header for requests to the issuer
 - `allowInsecureRequests`: allow an `http` issuer, for local development, default `false`
@@ -187,7 +187,7 @@ Returns a middleware that requires authentication as `requiresAuth` does, then r
 
 ### `claimIncludes(claim, ...values, [options])`
 
-As `claimEquals`, but every listed value must be present in the claim, which may be an array or a space separated string. Takes the same options as `claimEquals`.
+As `claimEquals`, but every listed value must be present in the claim, which may be an array or a space separated string. Throws a `TypeError` without values. Takes the same options as `claimEquals`.
 
 ### `claimIncludesAny(claim, ...values, [options])`
 
@@ -195,7 +195,7 @@ As `claimIncludes`, but at least one listed value must be present. Takes the sam
 
 ### `claimCheck(fn, [options])`
 
-As `claimEquals`, but with a custom predicate `(req, claims) => unknown`, only called for authenticated requests. Return a truthy value to allow the request, a falsy value to reject it with a generic `ForbiddenError`, or an `Error` to reject it with that error. Takes the `errorOnRequiredAuth` option only.
+As `claimEquals`, but with a custom predicate `(req, claims) => unknown`, only called for authenticated requests. Return a truthy value to allow the request, a falsy value to reject it with a generic `ForbiddenError`, or an `Error` to reject it with that error. The predicate must be synchronous, a returned promise rejects the request with a `TypeError`. Takes the `errorOnRequiredAuth` option only.
 
 ### `requiresBearerAuth(params)`
 
@@ -229,7 +229,7 @@ Error with `statusCode: 400` passed to `next()` when the issuer calls back with 
 
 ### `OpenIDConnectBadRequest`
 
-Error with `statusCode: 400` raised when a request cannot be completed: passed to `next()` by a callback without the transaction cookie, without a code, or with an OAuth error whose `state` does not match. Also thrown by `req.oidc.fetchUserInfo()` without an access token and by `req.oidc.accessToken.refresh()` without a refresh token.
+Error with `statusCode: 400` raised when a request cannot be completed: passed to `next()` by a callback without the transaction cookie, without a code, or with an OAuth error whose `state` does not match. Also thrown by `req.oidc.fetchUserInfo()` without an access token and by `req.oidc.accessToken.refresh()` without a refresh token, or when the issuer returns an id token for another user.
 
 ### `Store`
 

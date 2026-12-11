@@ -148,20 +148,33 @@ Feature('custom session store', () => {
     let store;
     /** @type {import('express').Application} */
     let app;
-    Given('a store that cannot be read', () => {
+    let cookie;
+    let storeIsDown = false;
+    Given('a logged in user', async () => {
       store = new CustomStore();
       const get = store.get.bind(store);
-      store.get = (key) => (key === 'some-id' ? Promise.reject(new Error('Store is down')) : get(key));
+      store.get = (key) => (storeIsDown ? Promise.reject(new Error('Store is down')) : get(key));
       app = createStoreApp(store);
+      cookie = await login(app, 'user-1');
     });
 
-    let cookie;
-    When('user logs in', async () => {
-      cookie = await login(app, 'user-1', 'appSession=some-id');
+    let response;
+    When('user visits while the store is down', async () => {
+      storeIsDown = true;
+      response = await request(app).get('/user').set('cookie', cookie);
     });
 
-    Then('user is logged in with a new session id', async () => {
-      expect(cookie).to.not.include('some-id').and.not.include('undefined');
+    Then('the request fails and the session cookie is left alone', () => {
+      expect(response.statusCode, response.text).to.equal(500);
+      expect(response.body.err).to.have.property('message', 'Store is down');
+      expect(response.get('set-cookie')).to.be.undefined;
+    });
+
+    When('the store is up again', () => {
+      storeIsDown = false;
+    });
+
+    Then('user is still logged in', async () => {
       expect(await currentUser(app, cookie)).to.equal('user-1');
     });
   });

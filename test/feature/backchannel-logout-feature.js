@@ -144,6 +144,131 @@ Feature('Backchannel logout', () => {
     });
   });
 
+  Scenario('user logs in again after being logged out by the issuer', () => {
+    const sub = randomUUID();
+    /** @type {request.Agent} */
+    let agent1;
+    /** @type {request.Agent} */
+    let agent2;
+    before(() => {
+      mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    });
+
+    Given('user is logged in on two devices', async () => {
+      agent1 = request.agent(app);
+      agent2 = request.agent(app);
+      await login(agent1, { sub });
+      await login(agent2, { sub });
+    });
+
+    When('issuer logs out the user', async () => {
+      mock.timers.tick(10 * 1000);
+      await logoutByIssuer(app, { sub });
+    });
+
+    And('user logs in again on the first device', async () => {
+      mock.timers.tick(10 * 1000);
+      await login(agent1, { sub });
+    });
+
+    Then('user is logged in on the first device', async () => {
+      expect(await currentUser(agent1)).to.equal(sub);
+    });
+
+    But('the session from before the logout is still logged out', async () => {
+      expect(await currentUser(agent2)).to.be.undefined;
+    });
+  });
+
+  Scenario('user logs in again within a second of being logged out by the issuer', () => {
+    const sub = randomUUID();
+    const sid = randomUUID();
+    /** @type {request.Agent} */
+    let agent;
+    before(() => {
+      mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    });
+
+    Given('user was just logged in and logged out by the issuer', async () => {
+      agent = request.agent(app);
+      await login(agent, { sub, sid });
+      await logoutByIssuer(app, { sub, sid });
+      expect(await currentUser(agent)).to.be.undefined;
+    });
+
+    When('user logs in again', async () => {
+      await login(agent, { sub, sid: randomUUID() });
+    });
+
+    Then('user is logged in', async () => {
+      expect(await currentUser(agent)).to.equal(sub);
+    });
+  });
+
+  Scenario('logout entry lacks the time of the logout', () => {
+    const sub = randomUUID();
+    const key = `https://op.example.com/|${sub}`;
+    /** @type {request.Agent} */
+    let agent;
+    Given('a logged in user', async () => {
+      agent = request.agent(app);
+      await login(agent, { sub });
+    });
+
+    And('a logout entry stored by an earlier version', async () => {
+      await store.set(key, { cookie: { expires: Date.now() + 60000, maxAge: 60000 } });
+    });
+
+    Then('user is logged out', async () => {
+      expect(await currentUser(agent)).to.be.undefined;
+    });
+
+    When('user logs in again', async () => {
+      await login(agent, { sub });
+    });
+
+    Then('user is logged in and the entry is removed', async () => {
+      expect(await currentUser(agent)).to.equal(sub);
+      expect(await store.get(key)).to.not.be.ok;
+    });
+  });
+
+  Scenario('issuer is unavailable when the discovery document has expired', () => {
+    /** @type {request.Agent} */
+    let agent;
+    before(() => {
+      mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    });
+
+    Given('a logged in user', async () => {
+      agent = request.agent(
+        createApp(
+          auth({
+            secret: '__test_session_secret__',
+            clientID: '__test_client_id__',
+            baseURL: 'http://example.local',
+            issuerBaseURL: 'https://op.example.com',
+            authRequired: false,
+            session: { store: new CustomStore() },
+            discoveryCacheMaxAge: 60 * 1000,
+            backchannelLogout: true,
+          })
+        )
+      );
+      await login(agent, { sub: 'user-1' });
+    });
+
+    When('issuer is down and the discovery document expires', () => {
+      nock.cleanAll();
+      nock('https://op.example.com').get('/.well-known/openid-configuration').reply(503);
+      mock.timers.tick(61 * 1000);
+    });
+
+    Then('user can still use the app', async () => {
+      expect(await currentUser(agent)).to.equal('user-1');
+    });
+  });
+
   Scenario('clock tolerance is set to zero', () => {
     /** @type {import('express').Application} */
     let strictApp;
@@ -377,3 +502,43 @@ Feature('Backchannel logout', () => {
     });
   });
 });
+
+/**
+ * @param {request.Agent} agent
+ * @param {Record<string, any>} claims id token claims
+ */
+async function login(agent, claims) {
+  const { searchParams } = new URL((await agent.get('/login').expect(302)).get('location'));
+  nock('https://op.example.com')
+    .post('/oauth/token')
+    .reply(200, {
+      id_token: await makeIdToken({ nonce: searchParams.get('nonce'), ...claims }),
+      access_token: randomUUID(),
+      token_type: 'Bearer',
+      expires_in: 3600,
+    });
+  await agent
+    .get('/callback')
+    .query({ code: randomUUID(), state: searchParams.get('state') })
+    .expect(302);
+}
+
+/**
+ * @param {import('express').Application} app
+ * @param {Record<string, any>} claims logout token claims
+ */
+async function logoutByIssuer(app, claims) {
+  await request(app)
+    .post('/backchannel-logout')
+    .type('form')
+    .send({ logout_token: await makeProperLogoutToken({ payload: claims }) })
+    .expect(204);
+}
+
+/**
+ * @param {request.Agent} agent
+ * @returns {Promise<string | undefined>} subject of the logged in user, if any
+ */
+async function currentUser(agent) {
+  return (await agent.get('/tokens').expect(200)).body.idTokenClaims?.sub;
+}

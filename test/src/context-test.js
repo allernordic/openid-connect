@@ -35,8 +35,8 @@ describe('context', () => {
         },
       });
 
-      router.get('/user-info', async (req, res) => {
-        res.json(await req.oidc.fetchUserInfo());
+      router.get('/user-info', (req, res, next) => {
+        req.oidc.fetchUserInfo().then((userInfo) => res.json(userInfo), next);
       });
       router.get('/user', (req, res) => {
         res.json(req.oidc.user);

@@ -704,6 +704,29 @@ describe('requiresAuth', () => {
     });
   });
 
+  describe('checks that could let everyone in', () => {
+    it('claimIncludes requires at least one value', () => {
+      expect(() => claimIncludes('roles')).to.throw(TypeError, '"claimIncludes" expects at least one value');
+      expect(() => claimIncludes('roles', { ignoreCase: true })).to.throw(TypeError, '"claimIncludes" expects at least one value');
+    });
+
+    [true, false].forEach((result) => {
+      it(`claimCheck rejects a function that returns a promise for ${result}`, async () => {
+        const server = createApp(
+          auth({ ...defaultConfig, authRequired: false }),
+          claimCheck(() => Promise.resolve(result))
+        );
+        const agent = request.agent(server);
+
+        await login(agent);
+        const response = await agent.get('/protected');
+
+        expect(response.statusCode, response.text).to.equal(500);
+        expect(response.body.err.message).to.match(/must be synchronous/);
+      });
+    });
+  });
+
   describe('claimIncludesAny', () => {
     it('allows a user holding at least one of the values', async () => {
       const server = createApp(

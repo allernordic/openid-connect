@@ -49,13 +49,38 @@ describe('cookie store', () => {
       expect(await store.getSession(req)).to.be.undefined;
     });
 
-    it('getSession(req) returns undefined when the store throws an unexpected error', async () => {
+    it('getSession(req) rejects when the store fails', async () => {
       const brokenStore = /** @type {any} */ ({
         get() {
           throw new Error('store is down');
         },
       });
       const store = new CustomCookieStore({ session: { name: 'test', store: brokenStore, cookie: {}, genid: () => 'new-id' } });
+      const req = /** @type {any} */ ({ get: () => 'test=some-session-id' });
+
+      const error = await store.getSession(req).catch((err) => err);
+      expect(error).to.be.an('error').with.property('message', 'store is down');
+    });
+
+    it('getSession(req) returns undefined when the stored id token is malformed', async () => {
+      const malformedStore = /** @type {any} */ ({
+        get() {
+          return { header: { iat: 1, uat: 1, exp: 2 }, data: { id_token: 'malformed' } };
+        },
+      });
+      const store = new CustomCookieStore({ session: { name: 'test', store: malformedStore, cookie: {}, genid: () => 'new-id' } });
+      const req = /** @type {any} */ ({ get: () => 'test=some-session-id' });
+
+      expect(await store.getSession(req)).to.be.undefined;
+    });
+
+    it('getSession(req) returns undefined when a file based store fails to find the session', async () => {
+      const fileStore = /** @type {any} */ ({
+        get() {
+          return Promise.reject(Object.assign(new Error('no such file'), { code: 'ENOENT' }));
+        },
+      });
+      const store = new CustomCookieStore({ session: { name: 'test', store: fileStore, cookie: {}, genid: () => 'new-id' } });
       const req = /** @type {any} */ ({ get: () => 'test=some-session-id' });
 
       expect(await store.getSession(req)).to.be.undefined;

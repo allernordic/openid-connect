@@ -201,6 +201,32 @@ describe('appSession', () => {
     expect(cookies).to.not.have.property('appSession.0');
   });
 
+  it('should keep the session when it shrinks to fewer chunks', async () => {
+    const server = createApp(appSession(getConfig(defaultConfig)));
+    const agent = request.agent(server);
+    const cookieNames = () => agent.jar.getCookies(/** @type {any} */ ({ domain: '127.0.0.1', path: '/' })).map(({ name }) => name);
+
+    await agent.post('/session').send({ sub: '__test_sub__', random: crypto.randomBytes(8000).toString('base64') });
+    expect(cookieNames()).to.have.members(['appSession.0', 'appSession.1', 'appSession.2', 'appSession.3']);
+
+    const random = crypto.randomBytes(4000).toString('base64');
+    await agent.post('/session').send({ sub: '__test_sub__', random });
+    expect(cookieNames()).to.have.members(['appSession.0', 'appSession.1']);
+
+    const res = await agent.get('/session');
+    expect(res.body).to.deep.equal({ sub: '__test_sub__', random });
+  });
+
+  it('should clean up more than ten chunked cookies', async () => {
+    const server = createApp(appSession(getConfig(defaultConfig)));
+
+    const res = await request(server).get('/session').set('cookie', 'appSession.0=foo; appSession.10=bar');
+
+    /** @type {any} */
+    const setCookies = res.get('set-cookie');
+    expect(setCookies.map((cookie) => cookie.split('=')[0])).to.have.members(['appSession.0', 'appSession.10']);
+  });
+
   it('should handle unordered chunked cookies', async () => {
     const server = createApp(appSession(getConfig(defaultConfig)));
 

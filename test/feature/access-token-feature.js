@@ -78,7 +78,7 @@ Feature('Access token', () => {
           .post('/oauth/token')
           .query(true)
           .reply(200, {
-            id_token: await makeIdToken({ nonce, sub: randomUUID(), iss: issuer }),
+            id_token: await makeIdToken({ nonce, iss: issuer }),
             refresh_token: refreshToken,
             access_token: accessToken,
             token_type: 'Bearer',

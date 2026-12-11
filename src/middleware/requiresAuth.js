@@ -126,6 +126,10 @@ function claimIncludesMiddleware(mode, claim, args) {
   }
   const expected = /** @type {(string|number|boolean|null)[]} */ (args);
   expected.forEach(checkJSONprimitive);
+  // every value of an empty list is included in any claim
+  if (mode === 'every' && !expected.length) {
+    throw new TypeError('"claimIncludes" expects at least one value');
+  }
 
   /**
    * @param {import('express').Request} req
@@ -159,6 +163,7 @@ function claimIncludesMiddleware(mode, claim, args) {
 /**
  * Authorize an authenticated request with a custom check. Return a truthy value to allow
  * the request, a falsy value to reject it with a `ForbiddenError`, or an `Error` to reject it with that error.
+ * The check must be synchronous, a returned promise rejects the request with a `TypeError`.
  * @param {(req: import('express').Request, claims: import('types').IdTokenClaims) => unknown} func
  * @param {import('types').RequiresAuthOptions} [options]
  */
@@ -174,6 +179,9 @@ export function claimCheck(func, options) {
     const result = func(req, authenticatedClaims(req));
     if (result instanceof Error) {
       return /** @type {ForbiddenError} */ (result);
+    }
+    if (typeof (/** @type {any} */ (result)?.then) === 'function') {
+      return /** @type {any} */ (new TypeError('"claimCheck" function must be synchronous, it returned a promise'));
     }
     if (!result) {
       return new ForbiddenError('Insufficient claims');

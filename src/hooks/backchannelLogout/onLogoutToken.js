@@ -10,8 +10,12 @@ export async function onLogoutToken(token, config) {
   } = config;
   // @ts-ignore
   const backchannelLogoutStore = backchannelLogout?.store || store;
-  const maxAge = (rollingEnabled ? Math.min(Number(absoluteDuration), Number(rollingDuration)) : Number(absoluteDuration)) * 1000;
+  const duration = Number(absoluteDuration);
+  // absoluteDuration is false when sessions only end from inactivity
+  const maxAge = (rollingEnabled ? Math.min(duration || Infinity, Number(rollingDuration)) : duration) * 1000;
+  const { iss, sid, sub, iat } = token;
   const payload = {
+    loggedOutAt: iat,
     // The "cookie" prop makes the payload compatible with
     // `express-session` stores.
     cookie: {
@@ -19,7 +23,6 @@ export async function onLogoutToken(token, config) {
       maxAge,
     },
   };
-  const { iss, sid, sub } = token;
 
   if (!sid && !sub) {
     throw new Error(`The Logout Token must have a 'sid' or a 'sub'`);

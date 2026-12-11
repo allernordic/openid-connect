@@ -219,6 +219,51 @@ Feature('Configuration', () => {
     });
   });
 
+  Scenario('auto-detect base url with a port', () => {
+    /** @type {import('express').Application} */
+    let app;
+    Given('an app is setup with trust proxy', () => {
+      app = express();
+      app.set('trust proxy', true);
+      app.use(
+        auth({
+          secret: 'supers3cret',
+          baseURL: 'autodetect',
+          clientID: 'default-client-id',
+          issuerBaseURL: 'https://auth.local',
+          session: { cookie: { secure: false } },
+        })
+      );
+    });
+
+    /** @type {import('supertest').Response} */
+    let response;
+    When('user logs out from a host with a port', async () => {
+      response = await request(app).get('/logout').set({ host: 'example.local:8080' });
+    });
+
+    Then('the port is kept', () => {
+      expect(response.get('location')).to.equal('http://example.local:8080/');
+    });
+
+    When('user logs out through several proxies', async () => {
+      response = await request(app).get('/logout').set({ host: 'internal', 'x-forwarded-host': 'example.local:8443, proxy.local' });
+    });
+
+    Then('the host and port that the user requested is used', () => {
+      expect(response.get('location')).to.equal('http://example.local:8443/');
+    });
+
+    When('user logs out from an app that does not trust the proxy', async () => {
+      app.set('trust proxy', false);
+      response = await request(app).get('/logout').set({ host: 'example.local:8080', 'x-forwarded-host': 'evil.example.com' });
+    });
+
+    Then('the forwarded host is ignored', () => {
+      expect(response.get('location')).to.equal('http://example.local:8080/');
+    });
+  });
+
   Scenario('auto-detect base url with idp logout', () => {
     const issuer = 'https://endsession.auth.local';
     const headers = { 'x-forwarded-host': 'www.example.local', 'x-forwarded-proto': 'https' };

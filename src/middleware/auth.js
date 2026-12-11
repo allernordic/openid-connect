@@ -112,10 +112,14 @@ function backchannelIsLoggedOutMiddleware(config, router) {
       return next();
     }
 
-    const loggedOut = await isLoggedOutFn(req, config);
+    try {
+      const loggedOut = await isLoggedOutFn(req, config);
 
-    if (loggedOut) {
-      req[SESSION] = undefined;
+      if (loggedOut) {
+        req[SESSION] = undefined;
+      }
+    } catch (err) {
+      return next(err);
     }
     next();
   });

@@ -195,6 +195,59 @@ describe('client initialization', () => {
       expect(client2.client_id).to.equal('__test_client_2__');
     });
 
+    it('should use the previous client when discovery fails', async () => {
+      mock.timers.enable({ apis: ['Date'], now: Date.now() });
+      const issuerBaseURL = 'https://flaky.example.com';
+      const config = getConfig({
+        secret: '__test_session_secret__',
+        clientID: '__test_client_id__',
+        issuerBaseURL,
+        baseURL: 'https://example.org',
+        discoveryCacheMaxAge: 10 * 60 * 1000,
+      });
+      const discovery = () => nock(issuerBaseURL).get('/.well-known/openid-configuration');
+
+      try {
+        discovery().reply(200, { ...wellKnown, issuer: issuerBaseURL });
+        const { client } = await getClient(config);
+
+        mock.timers.tick(10 * 60 * 1000);
+        const failed = discovery().reply(503);
+        expect((await getClient(config)).client).to.equal(client);
+        expect(failed.isDone()).to.be.true;
+
+        const recovered = discovery().reply(200, { ...wellKnown, issuer: issuerBaseURL });
+        mock.timers.tick(30 * 1000 - 1);
+        expect((await getClient(config)).client).to.equal(client);
+        expect(recovered.isDone(), 'discovery attempted before the retry interval').to.be.false;
+
+        mock.timers.tick(1);
+        expect((await getClient(config)).client).to.not.equal(client);
+        expect(recovered.isDone()).to.be.true;
+      } finally {
+        mock.timers.reset();
+      }
+    });
+
+    it('should recover when concurrent first discoveries fail', async () => {
+      const issuerBaseURL = 'https://down.example.com';
+      const config = getConfig({
+        secret: '__test_session_secret__',
+        clientID: '__test_client_id__',
+        issuerBaseURL,
+        baseURL: 'https://example.org',
+        discoveryCacheMaxAge: 0,
+      });
+      const discovery = () => nock(issuerBaseURL).get('/.well-known/openid-configuration');
+
+      discovery().times(2).reply(503);
+      const attempts = await Promise.allSettled([getClient(config), getClient(config)]);
+      expect(attempts.map(({ status }) => status)).to.deep.equal(['rejected', 'rejected']);
+
+      discovery().reply(200, { ...wellKnown, issuer: issuerBaseURL });
+      expect((await getClient(config)).client).to.be.ok;
+    });
+
     it('should accept discoveryCacheMaxAge configuration', async () => {
       const config = getConfig({
         secret: '__test_session_secret__',

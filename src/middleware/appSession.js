@@ -23,13 +23,17 @@ export function appSession(config) {
       return next(new Error(`req[${sessionName}] is already set, did you run this middleware twice?`));
     }
 
-    await store.getSession(req);
+    try {
+      await store.getSession(req);
 
-    attachSessionObject(req, sessionName);
+      attachSessionObject(req, sessionName);
 
-    const cookieApi = (req[SESSION_STORE] = store.api(req));
+      const cookieApi = (req[SESSION_STORE] = store.api(req));
 
-    await cookieApi.setSessionCookie();
+      await cookieApi.setSessionCookie();
+    } catch (err) {
+      return next(err);
+    }
 
     onHeaders(res, () => {
       store.setCookie(req, res);

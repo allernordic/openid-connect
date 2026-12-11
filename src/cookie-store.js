@@ -28,7 +28,7 @@ export class DefaultCookieStore {
   constructor(config) {
     this.config = config;
     const sessionName = (this.sessionName = config.session.name);
-    this.cookieNamePattern = new RegExp(`^${sessionName}(?:\\.\\d)?$`);
+    this.cookieNamePattern = new RegExp(`^${sessionName}(?:\\.\\d+)?$`);
 
     const { transient, ...cookieOptions } = (this.cookieConfig = config.session.cookie);
 
@@ -225,7 +225,7 @@ export class DefaultCookieStore {
       res.cookie(sessionName, sessionCookieValue, options);
       for (const cookieName of Object.keys(cookies)) {
         debug('replacing chunked cookies with non chunked cookies');
-        if (cookieName.match(`^${sessionName}\\.\\d$`)) {
+        if (cookieName.match(`^${sessionName}\\.\\d+$`)) {
           this.clearCookie(cookieName, res);
         }
       }
@@ -236,6 +236,13 @@ export class DefaultCookieStore {
     for (let i = 0; i < chunkCount; i++) {
       const chunkValue = sessionCookieValue.slice(i * this.cookieChunkSize, (i + 1) * this.cookieChunkSize);
       res.cookie(`${sessionName}.${i}`, chunkValue, options);
+    }
+    for (const cookieName of Object.keys(cookies)) {
+      const chunk = cookieName.match(`^${sessionName}\\.(\\d+)$`);
+      if (chunk && Number(chunk[1]) >= chunkCount) {
+        debug('clearing left over session chunk %s', cookieName);
+        this.clearCookie(cookieName, res);
+      }
     }
     if (sessionName in cookies) {
       debug('replacing non chunked cookie with chunked cookies');
@@ -348,11 +355,11 @@ export class CustomCookieStore extends DefaultCookieStore {
     const sessionCookieValue = this.getCookie(req);
     if (!sessionCookieValue) return;
 
-    try {
-      const sessionData = await this.get(sessionCookieValue);
-      // the store may be shared, e.g. with backchannel logout entries
-      if (!sessionData?.data) return;
+    const sessionData = await this.get(sessionCookieValue);
+    // the store may be shared, e.g. with backchannel logout entries
+    if (!sessionData?.data) return;
 
+    try {
       req[STORED_SESSION_ID] = sessionData.sessionId;
       const storedSession = new StoredSession(sessionData.data, sessionData.header);
       storedSession.assertExpired(this.config.session.rollingDuration, Number(this.config.session.absoluteDuration));
@@ -363,6 +370,19 @@ export class CustomCookieStore extends DefaultCookieStore {
       } else {
         debug('unexpected error handling session', err);
       }
+    }
+  }
+
+  /**
+   * Get an entry from the store. Rejects if the store fails, a missing entry is not a failure
+   * @param {string} id
+   */
+  async #readStore(id) {
+    try {
+      return await this.store.get(id);
+    } catch (/** @type {any} */ err) {
+      // file based express-session stores fail with ENOENT for a missing session
+      if (err?.code !== 'ENOENT') throw err;
     }
   }
 
@@ -382,7 +402,7 @@ export class CustomCookieStore extends DefaultCookieStore {
       if (!verifiedId) return;
     }
 
-    const storedSession = await this.store.get(verifiedId);
+    const storedSession = await this.#readStore(verifiedId);
     return {
       sessionId: verifiedId,
       ...storedSession,

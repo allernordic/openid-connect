@@ -139,7 +139,7 @@ export class ResponseContext {
     if (base !== BASE_URL_AUTODETECT) return base;
 
     const req = this.#req;
-    return `${req.protocol}://${req.host}`;
+    return `${req.protocol}://${getHost(req)}`;
   }
 
   /**
@@ -304,29 +304,33 @@ export class ResponseContext {
     const req = this.#req;
     const res = this.#res;
 
-    let returnUrl = options?.returnTo || config.routes.postLogoutRedirect;
-    debug('req.oidc.logout() with return url: %s', returnUrl);
+    try {
+      let returnUrl = options?.returnTo || config.routes.postLogoutRedirect;
+      debug('req.oidc.logout() with return url: %s', returnUrl);
 
-    if (new URL(returnUrl, 'http://__nohost').origin === 'http://__nohost') {
-      returnUrl = new URL(returnUrl, this.baseURL).toString();
+      if (new URL(returnUrl, 'http://__nohost').origin === 'http://__nohost') {
+        returnUrl = new URL(returnUrl, this.baseURL).toString();
+      }
+
+      this.#res.oidc.cancelSilentLogin();
+
+      if (!req.oidc.isAuthenticated()) {
+        debug('end-user already logged out, redirecting to %s', returnUrl);
+
+        return res.redirect(await this.getLogoutUrl(returnUrl, undefined, options?.logoutParams));
+      }
+
+      const idToken = req.oidc.idToken;
+
+      this.session = undefined;
+
+      returnUrl = await this.getLogoutUrl(returnUrl, idToken, options?.logoutParams);
+
+      debug('logging out of identity provider, redirecting to %s', returnUrl);
+      res.redirect(returnUrl);
+    } catch (err) {
+      this.#next(err);
     }
-
-    this.#res.oidc.cancelSilentLogin();
-
-    if (!req.oidc.isAuthenticated()) {
-      debug('end-user already logged out, redirecting to %s', returnUrl);
-
-      return res.redirect(await this.getLogoutUrl(returnUrl, undefined, options?.logoutParams));
-    }
-
-    const idToken = req.oidc.idToken;
-
-    this.session = undefined;
-
-    returnUrl = await this.getLogoutUrl(returnUrl, idToken, options?.logoutParams);
-
-    debug('logging out of identity provider, redirecting to %s', returnUrl);
-    res.redirect(returnUrl);
   }
 
   /**
@@ -577,4 +581,17 @@ export class ResponseContext {
       ...logoutParams,
     });
   }
+}
+
+/**
+ * Get the host and port that the client requested. Express 4 has no equivalent, its `req.host` lacks the port
+ * @param {import('express').Request} req
+ * @returns {string}
+ */
+function getHost(req) {
+  const forwardedHost = req.get('x-forwarded-host');
+  if (forwardedHost && req.app.get('trust proxy fn')(req.socket.remoteAddress, 0)) {
+    return forwardedHost.split(',')[0].trim();
+  }
+  return req.get('host');
 }

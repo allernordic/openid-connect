@@ -1,5 +1,24 @@
 # Change Log
 
+## v2.2.0
+
+### Security
+
+- back-channel logout works with `session.absoluteDuration: false`. The logout entry expired at once, so the issuer got a successful response but the user stayed logged in
+- sessions from before a back-channel logout stay logged out when the user logs in again. The login removed the logout entry, so an older session that had not been used since the logout was valid again. Logout entries now hold the time of the logout as `loggedOutAt`
+- `claimCheck` rejects the request with a `TypeError` when the function returns a promise. The promise counted as a truthy value, so every logged in user was allowed
+- `claimIncludes` without values throws a `TypeError` at startup. It allowed every logged in user that had the claim
+- `req.oidc.accessToken.refresh()` throws an `OpenIDConnectBadRequest` if the issuer returns an id token for another user. The session was switched to that user
+
+### Fixes
+
+- a failing `session.store` is passed to `next()`. It was treated as a missing session and the session cookie was cleared, so a short outage logged out every active user
+- if the issuer is unavailable when the discovery document expires the previous document is used, and discovery is attempted again after at most 30 seconds. With back-channel logout enabled every request from a logged in user failed
+- a session cookie that shrinks to fewer chunks no longer logs the user out
+- `res.oidc.logout()` passes errors to `next()`, as `res.oidc.login()` does. With Express 4 a failed discovery at `/logout` ended the process
+- errors from reading the session and from `backchannelLogout.isLoggedOut` are passed to `next()` with Express 4
+- `baseURL: 'autodetect'` keeps the port with Express 4
+
 ## v2.1.0
 
 ### Security

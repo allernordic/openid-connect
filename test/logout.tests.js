@@ -1,6 +1,7 @@
 import { join } from 'node:path/posix';
 
 import { auth } from '@aller/openid-connect';
+import express from 'express';
 import nock from 'nock';
 import request from 'supertest';
 
@@ -292,6 +293,19 @@ describe('logout route', () => {
     expect(res.body.err.message, 'Should get error json from server error middleware').to.match(
       /^(Issuer\.discover\(\) failed|fetch failed|Discovery failed|"response" is not conforming|unexpected HTTP response status code)/
     );
+  });
+
+  it('should pass discovery errors to the express mw when the logout is not awaited', async () => {
+    nock('https://example.com').get('/.well-known/openid-configuration').reply(500, 'Internal Server Error');
+
+    const router = express.Router();
+    router.use(auth({ ...defaultConfig, issuerBaseURL: 'https://example.com', idpLogout: true }));
+    router.get('/custom-logout', (_req, res) => {
+      res.oidc.logout();
+    });
+
+    const res = await request(createApp(router)).get('/custom-logout');
+    expect(res.statusCode, res.text).to.equal(500);
   });
 });
 

@@ -203,7 +203,7 @@ Feature('OpenID client', () => {
         .matchHeader('traceparent', '00-traceid-spanid-00')
         .matchHeader('user-agent', `${pkg.name}/v${pkg.version}`)
         .reply(200, {
-          id_token: await makeIdToken({ iss: issuer, nonce: authCallUrl.searchParams.get('nonce'), sub: randomUUID() }),
+          id_token: await makeIdToken({ iss: issuer, nonce: authCallUrl.searchParams.get('nonce') }),
           access_token: randomUUID(),
           refresh_token: randomUUID(),
           token_type: 'Bearer',
@@ -293,7 +293,7 @@ Feature('OpenID client', () => {
       nock(issuer)
         .post('/oauth/token')
         .reply(200, {
-          id_token: await makeIdToken({ iss: issuer, nonce: authCallUrl.searchParams.get('nonce'), sub: randomUUID() }),
+          id_token: await makeIdToken({ iss: issuer, nonce: authCallUrl.searchParams.get('nonce') }),
           access_token: randomUUID(),
           refresh_token: randomUUID(),
           token_type: 'Bearer',
@@ -374,7 +374,7 @@ Feature('OpenID client', () => {
           await jwtVerify(new URLSearchParams(body).get('client_assertion'), keyPair.publicKey);
 
           return {
-            id_token: await makeIdToken({ iss: issuer, nonce: authCallUrl.searchParams.get('nonce'), sub: randomUUID() }),
+            id_token: await makeIdToken({ iss: issuer, nonce: authCallUrl.searchParams.get('nonce') }),
             access_token: randomUUID(),
             refresh_token: randomUUID(),
             token_type: 'Bearer',
@@ -461,7 +461,7 @@ Feature('OpenID client', () => {
           await jwtVerify(new URLSearchParams(body).get('client_assertion'), keyPair.publicKey);
 
           return {
-            id_token: await makeIdToken({ iss: issuer, nonce: authCallUrl.searchParams.get('nonce'), sub: randomUUID() }),
+            id_token: await makeIdToken({ iss: issuer, nonce: authCallUrl.searchParams.get('nonce') }),
             access_token: randomUUID(),
             refresh_token: randomUUID(),
             token_type: 'Bearer',

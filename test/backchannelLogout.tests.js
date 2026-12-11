@@ -169,6 +169,20 @@ describe('back-channel logout', () => {
     expect(ttl).to.be.approximately(999, 5);
   });
 
+  it('should set a maxAge based on rolling expiry when absolute expiry is disabled', async () => {
+    const server = createApp(auth({ ...config, session: { rollingDuration: 999, absoluteDuration: false } }));
+
+    const res = await request(server)
+      .post('/backchannel-logout')
+      .type('form')
+      .send({ logout_token: await makeLogoutToken({ sid: 'foo' }) });
+
+    expect(res.statusCode, res.text).to.equal(204);
+    const { cookie } = await store.get('https://op.example.com/|foo');
+    expect(cookie.maxAge).to.equal(999 * 1000);
+    expect(await store.ttl('https://op.example.com/|foo')).to.be.approximately(999, 5);
+  });
+
   it('should fail if storing the token fails', async () => {
     const server = createApp(
       auth({
@@ -252,34 +266,14 @@ describe('back-channel logout', () => {
     expect(res.body).to.be.empty;
   });
 
-  it('should not log sub out if login is after back-channel logout', async () => {
-    const server = createApp(auth(config));
+  it('should remove logout entries on login when isLoggedOut is customized', async () => {
+    const customConfig = getConfig({ ...config, backchannelLogout: { ...config.backchannelLogout, isLoggedOut: () => false } });
+    const key = 'https://op.example.com/|__foo_sub__';
+    await store.set(key, { loggedOutAt: 1, cookie: {} });
 
-    const agent = request.agent(server);
+    await onLogin(/** @type {any} */ ({ oidc: { idTokenClaims: { sub: '__foo_sub__', iat: 2 } } }), customConfig);
 
-    await login(agent, await makeIdToken({ sub: '__foo_sub__' }));
-
-    const res = await agent
-      .post('/backchannel-logout')
-      .set('content-type', 'application/x-www-form-urlencoded')
-      .send(
-        new URLSearchParams({
-          logout_token: await makeLogoutToken({ sid: '__foo_sub__' }),
-        }).toString()
-      );
-
-    expect(res.statusCode, res.text).to.equal(204);
-    let payload = await store.get('https://op.example.com/|__foo_sub__');
-    expect(payload).to.be.ok;
-
-    await onLogin(/** @type {any} */ ({ oidc: { idTokenClaims: { sub: '__foo_sub__' } } }), getConfig(config));
-    payload = await store.get('https://op.example.com/|__foo_sub__');
-    expect(payload).to.not.be.ok;
-
-    const { body } = await agent.get('/session');
-
-    expect(agent.jar.getCookies(/** @type {any} */ ({ domain: '127.0.0.1', path: '/' }))).to.not.be.empty;
-    expect(body).to.not.be.empty;
+    expect(await store.get(key)).to.not.be.ok;
   });
 
   it('should handle failures to get logout token', async () => {

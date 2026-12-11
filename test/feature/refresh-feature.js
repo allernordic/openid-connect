@@ -479,4 +479,63 @@ Feature('Refresh', () => {
       expect((await agent.get('/tokens').expect(200)).body.accessTokenExpired).to.be.true;
     });
   });
+
+  Scenario('issuer refreshes tokens with an id token for another user', () => {
+    before(() => {
+      setupDiscovery();
+    });
+
+    /** @type {request.Agent} */
+    let agent;
+    Given('a logged in user', async () => {
+      agent = request.agent(
+        createApp(
+          auth({
+            secret: '__test_session_secret__',
+            clientID: '__test_client_id__',
+            baseURL: 'http://example.local',
+            issuerBaseURL: 'https://op.example.com',
+            authRequired: false,
+          })
+        )
+      );
+
+      const { searchParams } = new URL((await agent.get('/login').expect(302)).get('location'));
+      nock('https://op.example.com')
+        .post('/oauth/token')
+        .reply(200, {
+          id_token: await makeIdToken({ nonce: searchParams.get('nonce'), sub: 'user-1' }),
+          access_token: 'access-token-1',
+          refresh_token: 'refresh-token-1',
+          token_type: 'Bearer',
+        });
+      await agent
+        .get('/callback')
+        .query({ code: randomUUID(), state: searchParams.get('state') })
+        .expect(302);
+    });
+
+    let response;
+    When('tokens are refreshed', async () => {
+      nock('https://op.example.com')
+        .post('/oauth/token')
+        .reply(200, {
+          id_token: await makeIdToken({ sub: 'user-2' }),
+          access_token: 'access-token-2',
+          refresh_token: 'refresh-token-2',
+          token_type: 'Bearer',
+        });
+      response = await agent.get('/refresh');
+    });
+
+    Then('the refresh is rejected', () => {
+      expect(response.statusCode, response.text).to.equal(400);
+      expect(response.body.err.message).to.match(/another user/);
+    });
+
+    And('the session is unchanged', async () => {
+      const { body } = await agent.get('/session').expect(200);
+      expect(body).to.include({ sub: 'user-1', access_token: 'access-token-1', refresh_token: 'refresh-token-1' });
+    });
+  });
 });

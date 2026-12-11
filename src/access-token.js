@@ -81,7 +81,12 @@ export class AccessToken {
 
     const newTokenSet = await client.refresh(session.refresh_token, parameters);
 
-    session.update(new TokenSetSession(newTokenSet));
+    const refreshed = new TokenSetSession(newTokenSet);
+    if (session.sub && refreshed.sub && refreshed.sub !== session.sub) {
+      throw new OpenIDConnectBadRequest('The refreshed ID token was issued for another user');
+    }
+
+    session.update(refreshed);
 
     if (config.afterCallback) {
       const req = this.#req;
