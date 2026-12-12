@@ -319,7 +319,7 @@ declare module '@aller/openid-connect' {
 	 * If an array of secrets is provided, only the first element will be used to sign or encrypt the values, while all
 	 * the elements will be considered when decrypting or verifying the values.
 	 */
-	secret?: string | Buffer | Array<string | Buffer>;
+	secret?: string | Uint8Array | Array<string | Uint8Array>;
 
 	/**
 	 * Object defining application session cookie attributes.
@@ -1219,7 +1219,7 @@ declare module '@aller/openid-connect/hono' {
 	 * If an array of secrets is provided, only the first element will be used to sign or encrypt the values, while all
 	 * the elements will be considered when decrypting or verifying the values.
 	 */
-	secret?: string | Buffer | Array<string | Buffer>;
+	secret?: string | Uint8Array | Array<string | Uint8Array>;
 
 	/**
 	 * Object defining application session cookie attributes.
@@ -2500,7 +2500,7 @@ declare module '@aller/openid-connect/next' {
 	 * If an array of secrets is provided, only the first element will be used to sign or encrypt the values, while all
 	 * the elements will be considered when decrypting or verifying the values.
 	 */
-	secret?: string | Buffer | Array<string | Buffer>;
+	secret?: string | Uint8Array | Array<string | Uint8Array>;
 
 	/**
 	 * Object defining application session cookie attributes.
@@ -3476,6 +3476,59 @@ declare module '@aller/openid-connect/next' {
 		};
 		#private;
 	}
+
+	export {};
+}
+
+declare module '@aller/openid-connect/kv' {
+	/**
+	 * @typedef {import('../types/types.d.ts').KVNamespaceLike} KVNamespaceLike the part of a KV namespace binding that `KVStore` uses
+	 */
+	/**
+	 * Session store on Cloudflare Workers KV, for `session.store` and `backchannelLogout.store`. Entries expire with
+	 * the session or the logout they hold, though no sooner than 60 seconds from now, as KV requires.
+	 *
+	 * KV is eventually consistent: a change can take up to 60 seconds to reach other locations, so a logout may not
+	 * end the session everywhere until then.
+	 */
+	export class KVStore {
+		/**
+		 * @param namespace the KV namespace binding, e.g. `env.SESSIONS`
+		 * @param options `prefix` is put before every key, to share a namespace with other data
+		 */
+		constructor(namespace: KVNamespaceLike_1, options?: {
+			prefix?: string;
+		});
+		/**
+		 * Get an entry, `null` if there is none
+		 * */
+		get(id: string): Promise<any>;
+		/**
+		 * Store an entry until `payload.cookie.expires`, epoch milliseconds
+		 * */
+		set(id: string, payload: {
+			cookie?: {
+				expires?: number;
+			};
+		} & Record<string, any>): Promise<void>;
+		/**
+		 * Remove an entry
+		 * */
+		destroy(id: string): Promise<void>;
+		#private;
+	}
+	/**
+	 * the part of a KV namespace binding that `KVStore` uses
+	 */
+	export type KVNamespaceLike = KVNamespaceLike_1;
+  /**
+   * The part of a Cloudflare Workers KV namespace binding that `KVStore` uses
+   */
+  interface KVNamespaceLike_1 {
+	get(key: string, type: 'json'): Promise<any>;
+	put(key: string, value: string, options?: { expiration?: number; expirationTtl?: number }): Promise<void>;
+	delete(key: string): Promise<void>;
+  }
 
 	export {};
 }

@@ -96,3 +96,6 @@ CLAUDE.md
 package-lock.json
 tmp/
 *.d.ts.map
+
+# Cloudflare Workers local state
+.wrangler/

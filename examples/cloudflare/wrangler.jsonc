@@ -1,0 +1,9 @@
+{
+  "name": "openid-connect-example",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  // node:crypto, node:assert, node:util and Buffer
+  "compatibility_flags": ["nodejs_compat"],
+  // optional, keeps sessions and Back-Channel Logouts in KV instead of the session cookie
+  // "kv_namespaces": [{ "binding": "SESSIONS" }],
+}

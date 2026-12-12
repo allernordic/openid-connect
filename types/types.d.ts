@@ -357,7 +357,7 @@ interface ConfigParams<Req = Request, Res = Response> {
    * If an array of secrets is provided, only the first element will be used to sign or encrypt the values, while all
    * the elements will be considered when decrypting or verifying the values.
    */
-  secret?: string | Buffer | Array<string | Buffer>;
+  secret?: string | Uint8Array | Array<string | Uint8Array>;
 
   /**
    * Object defining application session cookie attributes.
@@ -1248,4 +1248,13 @@ interface NextHandlerOptions {
    * with it as JSON and other errors are thrown
    */
   onError?: (err: any, request: globalThis.Request) => globalThis.Response | Promise<globalThis.Response>;
+}
+
+/**
+ * The part of a Cloudflare Workers KV namespace binding that `KVStore` uses
+ */
+interface KVNamespaceLike {
+  get(key: string, type: 'json'): Promise<any>;
+  put(key: string, value: string, options?: { expiration?: number; expirationTtl?: number }): Promise<void>;
+  delete(key: string): Promise<void>;
 }

@@ -13,11 +13,38 @@ const isHttps = /^https:/i;
 
 const defaultSessionIdGenerator = () => randomBytes(16).toString('hex');
 
+/**
+ * Bytes, e.g. a `Buffer`. In place of `Joi.binary()`, which the browser build of Joi lacks, e.g. when bundled for Cloudflare Workers
+ * @type {Joi.Root & {binary(): Joi.AnySchema & {min(limit: number): Joi.AnySchema}}}
+ */
+const BytesJoi = Joi.extend({
+  type: 'binary',
+  base: Joi.any(),
+  messages: {
+    'binary.base': '{{#label}} must be a buffer',
+    'binary.min': '{{#label}} must be at least {{#limit}} bytes',
+  },
+  validate(value, helpers) {
+    if (!(value instanceof Uint8Array)) return { value, errors: helpers.error('binary.base') };
+  },
+  rules: {
+    min: {
+      method(limit) {
+        return this.$_addRule({ name: 'min', args: { limit } });
+      },
+      args: ['limit'],
+      validate(value, helpers, { limit }) {
+        return value.length >= limit ? value : helpers.error('binary.min', { limit });
+      },
+    },
+  },
+});
+
 const paramsSchema = Joi.object({
   secret: Joi.alternatives([
     Joi.string().min(8),
-    Joi.binary().min(8),
-    Joi.array().items(Joi.string().min(8), Joi.binary().min(8)),
+    BytesJoi.binary().min(8),
+    Joi.array().items(Joi.string().min(8), BytesJoi.binary().min(8)),
   ]).required(),
   session: Joi.object({
     rolling: Joi.boolean().optional().default(true),

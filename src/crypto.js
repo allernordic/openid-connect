@@ -13,7 +13,7 @@ const header = { alg: ALG, b64: false, crit: CRITICAL_HEADER_PARAMS };
 
 /**
  * Get cookie encryption keys
- * @param {string|Buffer|Array<string|Buffer>} secret secret or secrets
+ * @param {string|Uint8Array|Array<string|Uint8Array>} secret secret or secrets
  * @returns {[Buffer, Buffer[]]} tuple with secrets [current, [current, ...]]
  */
 export function getEncryptionKeyStore(secret) {
@@ -24,7 +24,7 @@ export function getEncryptionKeyStore(secret) {
 
 /**
  * Get cookie signing keys
- * @param {string|Buffer|Array<string|Buffer>} secret secret or secrets
+ * @param {string|Uint8Array|Array<string|Uint8Array>} secret secret or secrets
  * @returns {[Buffer, Buffer[]]} tuple with secrets [current, [current, ...]]
  */
 export function getSigningKeyStore(secret) {
@@ -128,7 +128,7 @@ async function verifySignature(cookie, value, signature, keystore) {
 
 /**
  * Derive the cookie encryption key from a secret
- * @param {string|Buffer} secret
+ * @param {string|Uint8Array} secret
  */
 function encryption(secret) {
   return Buffer.from(hkdfSync(DIGEST, secret, Buffer.alloc(0), ENCRYPTION_INFO, BYTE_LENGTH));
@@ -136,7 +136,7 @@ function encryption(secret) {
 
 /**
  * Derive the cookie signing key from a secret
- * @param {string|Buffer} secret
+ * @param {string|Uint8Array} secret
  */
 function signing(secret) {
   return Buffer.from(hkdfSync(DIGEST, secret, Buffer.alloc(0), SIGNING_INFO, BYTE_LENGTH));

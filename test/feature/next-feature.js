@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 
 import { auth, claimCheck, claimEquals, claimIncludes, claimIncludesAny, requiresAuth } from '@aller/openid-connect/next';
-import { parseSetCookie } from 'cookie';
 import nock from 'nock';
 
 import { makeIdToken, makeProperLogoutToken } from '../fixture/cert.js';
+import { Browser } from '../helpers/browser.js';
 import { CustomStore } from '../helpers/custom-store.js';
 import { setupDiscovery, setupJwks } from '../helpers/openid-helper.js';
 
@@ -442,52 +442,4 @@ async function setupToken(claims, tokens) {
  */
 function json(response) {
   return response.json();
-}
-
-/**
- * Sends requests to an app and keeps the cookies it sets, like a browser
- */
-class Browser {
-  /** @type {Map<string, string>} */
-  cookies = new Map();
-
-  /**
-   * @param {{fetch: (request: Request) => Promise<Response>}} app
-   */
-  constructor(app) {
-    this.app = app;
-  }
-
-  /**
-   * @param {string} path
-   * @param {Record<string, string>} [headers]
-   */
-  get(path, headers) {
-    return this.#request(path, { headers: { accept: 'text/html', ...headers } });
-  }
-
-  /**
-   * @param {string} path
-   * @param {URLSearchParams} body
-   */
-  post(path, body) {
-    return this.#request(path, { method: 'POST', body: String(body), headers: { 'content-type': 'application/x-www-form-urlencoded' } });
-  }
-
-  /**
-   * @param {string} path
-   * @param {RequestInit & {headers: Record<string, string>}} init
-   */
-  async #request(path, init) {
-    const cookie = [...this.cookies].map(([name, value]) => `${name}=${value}`).join('; ');
-    const response = await this.app.fetch(
-      new Request(`http://example.local${path}`, { ...init, headers: { ...init.headers, ...(cookie && { cookie }) } })
-    );
-    for (const setCookie of response.headers.getSetCookie()) {
-      const { name, value, expires } = parseSetCookie(setCookie);
-      if (expires && expires.getTime() <= Date.now()) this.cookies.delete(name);
-      else this.cookies.set(name, encodeURIComponent(value));
-    }
-    return response;
-  }
 }

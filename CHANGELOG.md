@@ -1,12 +1,22 @@
 # Change Log
 
-## Unreleased
+## v3.0.0
+
+### Breaking
+
+- `secret` is validated without Joi's `binary` type: a string shorter than 8 characters fails with `"secret" length must be at least 8 characters long` instead of `"secret" does not match any of the allowed types`, and any `Uint8Array` of at least 8 bytes is accepted, not only a `Buffer`
 
 ### Additions
 
 - Hono support as `@aller/openid-connect/hono`: `auth()`, the `requiresAuth` family and `attemptSilentLogin()` as Hono middleware, with the auth context as `c.var.oidc`. Hooks receive the Fetch API `Request`
 - Next.js App Router support as `@aller/openid-connect/next`: `proxy()` for `proxy.js`, `withAuth()` for Route Handlers and `getContext()` for Server Components, with guards from `requiresAuth()` and the claim checks
+- Cloudflare Workers support for the Hono adapter, with the `nodejs_compat` compatibility flag
+- `KVStore` as `@aller/openid-connect/kv`, a session and Back-Channel Logout store on Cloudflare Workers KV
 - `express` is an optional peer dependency, as are `hono` and `next`
+
+### Fixes
+
+- the configuration validates when bundled for Cloudflare Workers. The browser build of Joi that Workers bundlers pick has no `binary` type, so every configuration failed with `Joi.binary is not a function`
 
 ## v2.2.0
 

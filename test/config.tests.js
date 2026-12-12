@@ -438,8 +438,19 @@ describe('get config', () => {
     }).to.throw('"httpTimeout" must be greater than or equal to 500');
   });
 
+  it('should allow secrets of at least 8 bytes', () => {
+    const secret = Buffer.from('12345678');
+    expect(getConfig({ ...defaultConfig, secret }).secret).to.equal(secret);
+    expect(getConfig({ ...defaultConfig, secret: ['12345678', secret] }).secret).to.deep.equal(['12345678', secret]);
+    const bytes = new TextEncoder().encode('12345678');
+    expect(getConfig({ ...defaultConfig, secret: bytes }).secret).to.equal(bytes);
+  });
+
   it("shouldn't allow a secret of less than 8 chars", () => {
-    expect(() => getConfig({ ...defaultConfig, secret: 'short' })).to.throw(TypeError, '"secret" does not match any of the allowed types');
+    expect(() => getConfig({ ...defaultConfig, secret: 'short' })).to.throw(
+      TypeError,
+      '"secret" length must be at least 8 characters long'
+    );
     expect(() => getConfig({ ...defaultConfig, secret: ['short', 'too'] })).to.throw(
       TypeError,
       '"secret[0]" does not match any of the allowed types'

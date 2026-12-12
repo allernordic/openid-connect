@@ -1,6 +1,6 @@
 {
   "name": "@aller/openid-connect",
-  "version": "2.2.0",
+  "version": "3.0.0",
   "description": "Express, Hono and Next.js middleware to protect web applications using OpenID Connect.",
   "type": "module",
   "module": "./src/index.js",
@@ -17,6 +17,10 @@
     "./next": {
       "types": "./types/index.d.ts",
       "import": "./src/next.js"
+    },
+    "./kv": {
+      "types": "./types/index.d.ts",
+      "import": "./src/kv-store.js"
     }
   },
   "author": {

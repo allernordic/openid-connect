@@ -11,11 +11,11 @@ import {
   requiresAuth,
   UnauthorizedError,
 } from '@aller/openid-connect/hono';
-import { parseSetCookie } from 'cookie';
 import { Hono } from 'hono';
 import nock from 'nock';
 
 import { makeIdToken, makeProperLogoutToken } from '../fixture/cert.js';
+import { Browser } from '../helpers/browser.js';
 import { CustomStore } from '../helpers/custom-store.js';
 import { setupDiscovery, setupJwks } from '../helpers/openid-helper.js';
 
@@ -633,54 +633,4 @@ async function setupToken(claims, tokens) {
  */
 function json(response) {
   return response.json();
-}
-
-/**
- * Sends requests to a Hono app and keeps the cookies it sets, like a browser
- */
-class Browser {
-  /** @type {Map<string, string>} */
-  cookies = new Map();
-
-  /**
-   * @param {Hono<any>} app
-   */
-  constructor(app) {
-    this.app = app;
-  }
-
-  /**
-   * @param {string} path
-   * @param {Record<string, string>} [headers]
-   */
-  get(path, headers) {
-    return this.#request(path, { headers: { accept: 'text/html', ...headers } });
-  }
-
-  /**
-   * @param {string} path
-   * @param {URLSearchParams | string} body
-   * @param {string} [contentType]
-   */
-  post(path, body, contentType = 'application/x-www-form-urlencoded') {
-    return this.#request(path, { method: 'POST', body: String(body), headers: { 'content-type': contentType } });
-  }
-
-  /**
-   * @param {string} path
-   * @param {RequestInit & {headers: Record<string, string>}} init
-   */
-  async #request(path, init) {
-    const cookie = [...this.cookies].map(([name, value]) => `${name}=${value}`).join('; ');
-    const response = await this.app.request(`http://example.local${path}`, {
-      ...init,
-      headers: { ...init.headers, ...(cookie && { cookie }) },
-    });
-    for (const setCookie of response.headers.getSetCookie()) {
-      const { name, value, expires } = parseSetCookie(setCookie);
-      if (expires && expires.getTime() <= Date.now()) this.cookies.delete(name);
-      else this.cookies.set(name, encodeURIComponent(value));
-    }
-    return response;
-  }
 }

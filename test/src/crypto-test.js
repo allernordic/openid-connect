@@ -12,6 +12,12 @@ describe('crypto', () => {
     signingKeyStore = freshCrypto.getSigningKeyStore('cookie-secret');
   });
 
+  it('derives the same keys from a Uint8Array as from a Buffer with the same bytes', () => {
+    const bytes = new TextEncoder().encode('cookie-secret');
+    expect(freshCrypto.getEncryptionKeyStore(bytes)).to.deep.equal(freshCrypto.getEncryptionKeyStore(Buffer.from(bytes)));
+    expect(freshCrypto.getSigningKeyStore(bytes)).to.deep.equal(freshCrypto.getSigningKeyStore(Buffer.from(bytes)));
+  });
+
   describe('signing', () => {
     it('legacy cookie signature should be verifiable by new functionality', async () => {
       const legacySessionCookie = legacyCrypto.signCookie('appSession', 'value', signingKeyStore[0]);

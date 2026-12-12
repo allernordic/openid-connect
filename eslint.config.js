@@ -122,6 +122,15 @@ export default [
     },
   },
   {
-    ignores: ['CHANGELOG.md', 'coverage/**', 'docs/**', 'node_modules/**', 'tmp/**', 'examples/*/.next/**', 'examples/*/next-env.d.ts'],
+    ignores: [
+      'CHANGELOG.md',
+      'coverage/**',
+      'docs/**',
+      'node_modules/**',
+      'tmp/**',
+      'examples/*/.next/**',
+      'examples/*/.wrangler/**',
+      'examples/*/next-env.d.ts',
+    ],
   },
 ];

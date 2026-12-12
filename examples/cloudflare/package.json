@@ -1,0 +1,16 @@
+{
+  "name": "@aller/openid-connect-example-cloudflare",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --env-file ../.env",
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "@aller/openid-connect": "file:../..",
+    "hono": "^5.0.1"
+  },
+  "devDependencies": {
+    "wrangler": "^4.173.1"
+  }
+}

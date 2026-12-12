@@ -11,6 +11,7 @@ Inspired and borrowed from [express-openid-connect](https://www.npmjs.com/packag
 
 - [Usage](#usage)
 - [Hono](#hono)
+  - [Workers KV session store](#workers-kv-session-store)
 - [Next.js](#nextjs)
 - [Default routes](#default-routes)
 - [API](#api)
@@ -68,7 +69,7 @@ app.get('/protected', requiresAuth(), (req, res) => {
 
 ## Hono
 
-`@aller/openid-connect/hono` brings the same session, routes and claim checks to [Hono](https://hono.dev) on Node.js. The auth context is `c.var.oidc`: it has the session properties of `req.oidc`, e.g. `user` and `accessToken`, and the actions of `res.oidc`, e.g. `login()`, which resolve to the `Response` to answer with. Errors are thrown to `app.onError`; they carry `statusCode` as they do with Express.
+`@aller/openid-connect/hono` brings the same session, routes and claim checks to [Hono](https://hono.dev) on Node.js and on Cloudflare Workers. The auth context is `c.var.oidc`: it has the session properties of `req.oidc`, e.g. `user` and `accessToken`, and the actions of `res.oidc`, e.g. `login()`, which resolve to the `Response` to answer with. Errors are thrown to `app.onError`; they carry `statusCode` as they do with Express.
 
 ```javascript
 import { Hono } from 'hono';
@@ -99,6 +100,38 @@ app.onError((err, c) => c.json({ message: err.message }, /** @type {any} */ (err
 - Hooks such as `afterCallback` and `getLoginState` receive the Fetch API `Request`, with the auth context as `req.oidc`, in place of the Express request, and in place of the Express response an object whose `cookie()` and `clearCookie()` set cookies on the response.
 - `baseURL: 'autodetect'` uses the URL of the request, `X-Forwarded-*` headers are not considered. Behind a proxy, set `baseURL`.
 - `requiresBearerAuth` is Express only for now.
+- On Cloudflare Workers enable the `nodejs_compat` compatibility flag, the library uses `node:crypto`, `node:assert`, `node:util` and `Buffer`. Create `auth()` once per isolate, e.g. from the bindings of the first request, since the issuer discovery is cached by the configuration. Sessions are kept in the encrypted cookie by default; to keep them, and Back-Channel Logouts, in Workers KV use `KVStore`.
+
+### Workers KV session store
+
+`KVStore` from `@aller/openid-connect/kv` keeps sessions and Back-Channel Logouts in a [Workers KV](https://developers.cloudflare.com/kv/) namespace. Pass the namespace binding, and optionally a key prefix to share it with other data. Entries expire with the session or logout they hold, though no sooner than 60 seconds from now, as KV requires.
+
+```javascript
+import { Hono } from 'hono';
+
+import { auth } from '@aller/openid-connect/hono';
+import { KVStore } from '@aller/openid-connect/kv';
+
+/** @type {Hono<import('@aller/openid-connect/hono').OidcEnv & {Bindings: {SESSIONS: import('@aller/openid-connect/kv').KVNamespaceLike}}>} */
+const app = new Hono();
+
+/** @type {ReturnType<typeof auth> | undefined} */
+let oidc;
+
+app.use((c, next) => {
+  oidc ??= auth({
+    baseURL: 'https://app.example.com',
+    secret: 'supers3cret',
+    clientID: 'insecure-client-id',
+    issuerBaseURL: 'https://op.example.com',
+    session: { store: new KVStore(c.env.SESSIONS, { prefix: 'session:' }) },
+    backchannelLogout: { store: new KVStore(c.env.SESSIONS, { prefix: 'logout:' }) },
+  });
+  return oidc(c, next);
+});
+```
+
+KV is eventually consistent: a change can take up to 60 seconds to reach other locations. A logout, local or Back-Channel, may therefore not end the session everywhere until then.
 
 ## Next.js
 
@@ -137,7 +170,7 @@ export const GET = oidc.withAuth((request, { oidc: context }) => Response.json(c
 - Hooks receive the Fetch API `Request`, as with Hono.
 - A `proxy.js` that runs for every page is required: it renews the session and ends sessions logged out by Back-Channel Logout.
 
-Runnable apps for each framework are in [`examples`](./examples), npm workspaces of this package: run `npm install` at the root, copy `examples/.env.example` to `examples/.env`, and `npm start -w examples/hono` or `npm start -w examples/express`. The Next.js app is built first: `npm run build -w examples/next && npm start -w examples/next`.
+Runnable apps for each framework are in [`examples`](./examples), npm workspaces of this package: run `npm install` at the root, copy `examples/.env.example` to `examples/.env`, and `npm start -w examples/hono` or `npm start -w examples/express`. The Next.js app is built first: `npm run build -w examples/next && npm start -w examples/next`. The Cloudflare Workers app runs locally with `npm run dev -w examples/cloudflare`.
 
 ## Default routes
 
