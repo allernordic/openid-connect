@@ -24,7 +24,7 @@ Feature('login', () => {
     Given('a client server is setup with default cookie store', () => {
       app = createApp(
         auth({
-          secret: '__test_session_secret__',
+          secret: '__test_session_secret_of_32_characters__',
           clientID: '__test_client_id__',
           baseURL: 'http://example.local',
           issuerBaseURL: 'https://op.example.com',
@@ -93,7 +93,7 @@ Feature('login', () => {
     });
 
     And('session cookie is encrypted', async () => {
-      const session = await decryptCookie('__test_session_secret__', appSessionCookie.value);
+      const session = await decryptCookie('__test_session_secret_of_32_characters__', appSessionCookie.value);
       expect(JSON.parse(session.plaintext)).to.have.property('sub', userSub);
     });
 
@@ -128,7 +128,7 @@ Feature('login', () => {
     Given('a client server is setup with custom store', () => {
       app = createApp(
         auth({
-          secret: '__test_session_secret__',
+          secret: '__test_session_secret_of_32_characters__',
           clientID: '__test_client_id__',
           baseURL: 'http://example.local',
           issuerBaseURL: 'https://op.example.com',
@@ -249,7 +249,7 @@ Feature('login', () => {
     Given('a client server is setup', () => {
       app = createApp(
         auth({
-          secret: '__test_session_secret__',
+          secret: '__test_session_secret_of_32_characters__',
           clientID: '__test_client_id__',
           baseURL: 'http://example.local',
           issuerBaseURL: 'https://op.example.com',
@@ -315,7 +315,7 @@ Feature('login', () => {
       store = new CustomStore();
       app = createApp(
         auth({
-          secret: '__test_session_secret__',
+          secret: '__test_session_secret_of_32_characters__',
           clientID: '__test_client_id__',
           baseURL: 'http://example.local',
           issuerBaseURL: 'https://op.example.com',
@@ -396,7 +396,7 @@ Feature('login', () => {
     Given('a client server is setup with custom store', () => {
       app = createApp(
         auth({
-          secret: '__test_session_secret__',
+          secret: '__test_session_secret_of_32_characters__',
           clientID: '__test_client_id__',
           baseURL: 'http://example.local',
           issuerBaseURL: 'https://op.example.com',
@@ -457,7 +457,7 @@ Feature('login', () => {
     Given('a client server is setup with custom store', () => {
       app = createApp(
         auth({
-          secret: '__test_session_secret__',
+          secret: '__test_session_secret_of_32_characters__',
           clientID: '__test_client_id__',
           baseURL: 'http://example.local',
           issuerBaseURL: 'https://op.example.com',
@@ -513,7 +513,7 @@ Feature('login', () => {
     Given('a client server is setup', () => {
       app = createApp(
         auth({
-          secret: '__test_session_secret__',
+          secret: '__test_session_secret_of_32_characters__',
           clientID: '__test_client_id__',
           baseURL: 'http://example.local',
           issuerBaseURL: 'https://op.example.com',

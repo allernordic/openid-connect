@@ -28,7 +28,7 @@ Feature('Refresh', () => {
     Given('a client server is setup', () => {
       app = createApp(
         auth({
-          secret: '__test_session_secret__',
+          secret: '__test_session_secret_of_32_characters__',
           clientID: '__test_client_id__',
           baseURL: 'http://example.local',
           issuerBaseURL: 'https://op.example.com',
@@ -197,7 +197,7 @@ Feature('Refresh', () => {
     Given('a client server is setup', () => {
       app = createApp(
         auth({
-          secret: '__test_session_secret__',
+          secret: '__test_session_secret_of_32_characters__',
           clientID: '__test_client_id__',
           baseURL: 'http://example.local',
           issuerBaseURL: 'https://op.example.com',
@@ -270,7 +270,7 @@ Feature('Refresh', () => {
     Given('a client server with custom store is setup', () => {
       app = createApp(
         auth({
-          secret: '__test_session_secret__',
+          secret: '__test_session_secret_of_32_characters__',
           clientID: '__test_client_id__',
           baseURL: 'http://example.local',
           issuerBaseURL: 'https://op.example.com',
@@ -345,7 +345,7 @@ Feature('Refresh', () => {
     Given('a client server is setup', () => {
       app = createApp(
         auth({
-          secret: '__test_session_secret__',
+          secret: '__test_session_secret_of_32_characters__',
           clientID: '__test_client_id__',
           baseURL: 'http://example.local',
           issuerBaseURL: 'https://op.example.com',
@@ -426,7 +426,7 @@ Feature('Refresh', () => {
       agent = request.agent(
         createApp(
           auth({
-            secret: '__test_session_secret__',
+            secret: '__test_session_secret_of_32_characters__',
             clientID: '__test_client_id__',
             baseURL: 'http://example.local',
             issuerBaseURL: 'https://op.example.com',
@@ -490,7 +490,7 @@ Feature('Refresh', () => {
     let agent;
     Given('a user with tokens in an app with a callback hook', async () => {
       const router = auth({
-        secret: '__test_session_secret__',
+        secret: '__test_session_secret_of_32_characters__',
         clientID: '__test_client_id__',
         baseURL: 'http://example.local',
         issuerBaseURL: 'https://op.example.com',
@@ -532,7 +532,7 @@ Feature('Refresh', () => {
       agent = request.agent(
         createApp(
           auth({
-            secret: '__test_session_secret__',
+            secret: '__test_session_secret_of_32_characters__',
             clientID: '__test_client_id__',
             baseURL: 'http://example.local',
             issuerBaseURL: 'https://op.example.com',

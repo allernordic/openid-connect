@@ -12,7 +12,7 @@ const clientID = '__test_client_id__';
 
 const deafultIssuer = 'https://auth.local';
 const defaultConfig = {
-  secret: '__test_session_secret__',
+  secret: '__test_session_secret_of_32_characters__',
   clientID: clientID,
   baseURL: 'http://example.local',
   issuerBaseURL: deafultIssuer,

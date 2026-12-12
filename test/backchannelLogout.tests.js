@@ -25,7 +25,7 @@ describe('back-channel logout', () => {
       clientID: '__test_client_id__',
       baseURL: 'http://example.org',
       issuerBaseURL: 'https://op.example.com',
-      secret: '__test_session_secret__',
+      secret: '__test_session_secret_of_32_characters__',
       authRequired: false,
       backchannelLogout: {
         store,

@@ -20,7 +20,7 @@ Feature('Backchannel logout', () => {
 
     app = createApp(
       auth({
-        secret: '__test_session_secret__',
+        secret: '__test_session_secret_of_32_characters__',
         clientID: '__test_client_id__',
         baseURL: 'http://example.local',
         issuerBaseURL: 'https://op.example.com',
@@ -244,7 +244,7 @@ Feature('Backchannel logout', () => {
       agent = request.agent(
         createApp(
           auth({
-            secret: '__test_session_secret__',
+            secret: '__test_session_secret_of_32_characters__',
             clientID: '__test_client_id__',
             baseURL: 'http://example.local',
             issuerBaseURL: 'https://op.example.com',
@@ -278,7 +278,7 @@ Feature('Backchannel logout', () => {
 
       strictApp = createApp(
         auth({
-          secret: '__test_session_secret__',
+          secret: '__test_session_secret_of_32_characters__',
           clientID: '__test_client_id__',
           baseURL: 'http://example.local',
           issuerBaseURL: 'https://op.example.com',
@@ -374,7 +374,7 @@ Feature('Backchannel logout', () => {
 
       anotherApp = createApp(
         auth({
-          secret: '__test_session_secret__',
+          secret: '__test_session_secret_of_32_characters__',
           clientID: '__test_client_id__',
           baseURL: 'http://example.local',
           issuerBaseURL: 'https://openid.local',
@@ -451,7 +451,7 @@ Feature('Backchannel logout', () => {
 
       app = createApp(
         auth({
-          secret: '__test_session_secret__',
+          secret: '__test_session_secret_of_32_characters__',
           clientID: '__test_client_id__',
           baseURL: 'http://example.local',
           issuerBaseURL: issuer,
@@ -491,7 +491,7 @@ Feature('Backchannel logout', () => {
 
       app = createApp(
         auth({
-          secret: '__test_session_secret__',
+          secret: '__test_session_secret_of_32_characters__',
           clientID: '__test_client_id__',
           baseURL: 'http://example.local',
           issuerBaseURL: 'https://broken.openid.local',

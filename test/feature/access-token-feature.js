@@ -28,7 +28,7 @@ Feature('Access token', () => {
       let agent;
       Given('a client server is deployed with a middlewares that handles access token', () => {
         const route = auth({
-          secret: ['supers3cret', 'oldsupers3cret'],
+          secret: ['supers3cret-of-at-least-32-characters', 'oldsupers3cret-of-at-least-32-characters'],
           clientID: '__test_client_id__',
           baseURL: 'http://example.local',
           issuerBaseURL: issuer,

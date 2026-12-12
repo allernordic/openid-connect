@@ -256,7 +256,9 @@ interface LoginOptions {
   authorizationParams?: AuthorizationParameters;
 
   /**
-   *  URL to return to after login, overrides the Default is {@link express!Request.originalUrl Request.originalUrl}
+   *  URL to return to after login, overrides the Default is {@link express!Request.originalUrl Request.originalUrl}.
+   *  Must be on the origin of {@link ConfigParams.baseURL baseURL}, or of the request when it is `'autodetect'`,
+   *  else the login returns to `baseURL`
    */
   returnTo?: string;
 
@@ -271,7 +273,8 @@ interface LoginOptions {
  */
 interface LogoutOptions {
   /**
-   *  URL to returnTo after logout, overrides the Default in {@link ConfigParams.routes routes.postLogoutRedirect}
+   *  URL to returnTo after logout, overrides the Default in {@link ConfigParams.routes routes.postLogoutRedirect}.
+   *  Ignored unless it is on the origin of {@link ConfigParams.baseURL baseURL}, or of the request when it is `'autodetect'`
    */
   returnTo?: string;
 
@@ -353,9 +356,10 @@ interface ConfigParams<Req = Request, Res = Response> {
   /**
    * REQUIRED. The secret(s) used to derive an encryption key for the user identity in a stateless session cookie,
    * to sign the transient cookies used by the login callback and to sign the custom session store cookies if
-   * {@Link signSessionStoreCookie} is `true`. Use a single string key or array of keys. Secrets must be at least 8 characters long.
-   * If an array of secrets is provided, only the first element will be used to sign or encrypt the values, while all
-   * the elements will be considered when decrypting or verifying the values.
+   * {@Link signSessionStoreCookie} is `true`. Use a single string key or array of keys. A secret must be at least 8 characters or bytes. Use at
+   * least 32, e.g. from `openssl rand -hex 32`: a shorter first secret logs a debug warning, and 32 will be required in the next
+   * major version. If an array of secrets is provided, only the first element will be used to sign or encrypt the values,
+   * while all the elements will be considered when decrypting or verifying the values.
    */
   secret?: string | Uint8Array | Array<string | Uint8Array>;
 
@@ -1002,6 +1006,16 @@ interface BearerAuthParams {
    * is still rejected. Default `false`.
    */
   fallthrough?: boolean;
+  /**
+   * Required `typ` header of the token, e.g. `'at+jwt'` for RFC 9068 access tokens, so that other tokens
+   * of the issuer, such as ID tokens, are rejected. Compared case insensitively and without the `application/`
+   * prefix. Default: not checked, since not every issuer sets it.
+   */
+  typ?: string;
+  /**
+   * Accepted signing algorithms, e.g. `['RS256']`. Default: any algorithm that a key of the issuer JWKS can verify.
+   */
+  algorithms?: string[];
 }
 
 interface BearerAuthContext {

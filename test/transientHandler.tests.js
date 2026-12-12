@@ -9,7 +9,7 @@ import { TransientCookieHandler } from '../src/transientHandler.js';
 
 import * as legacyCrypto from './helpers/legacy-crypto.js';
 
-const secret = '__test_session_secret__';
+const secret = '__test_session_secret_of_32_characters__';
 const defaultConfig = getConfig({
   baseURL: 'http://localhost',
   issuerBaseURL: 'http://op.localhost',

@@ -76,6 +76,16 @@ Feature('Bearer authentication', () => {
       expect(response.status).to.equal(401);
     });
 
+    When('a request presents a token without an expiry', async () => {
+      const token = await makeIdToken({ aud: AUDIENCE, exp: undefined });
+      response = await request(app).get('/api').set('authorization', `Bearer ${token}`);
+    });
+
+    Then('it is rejected with 401 since it would never expire', () => {
+      expect(response.status).to.equal(401);
+      expect(response.headers['www-authenticate']).to.equal('Bearer error="invalid_token"');
+    });
+
     When('a request presents a malformed token', async () => {
       response = await request(app).get('/api').set('authorization', 'Bearer not-a-jwt');
     });
@@ -284,6 +294,83 @@ Feature('Bearer authentication', () => {
     });
   });
 
+  Scenario('an API that requires RFC 9068 access tokens', () => {
+    before(() => {
+      setupDiscovery().persist();
+      setupJwks();
+    });
+    after(nock.cleanAll);
+
+    /** @type {import('express').Application} */
+    let app;
+    Given('an API protected by requiresBearerAuth with typ at+jwt', () => {
+      app = createApi({ typ: 'at+jwt' });
+    });
+
+    /** @type {import('supertest').Response} */
+    let response;
+    When('a request presents an access token of type at+jwt', async () => {
+      const token = await makeIdToken({ aud: AUDIENCE }, { typ: 'at+jwt' });
+      response = await request(app).get('/api').set('authorization', `Bearer ${token}`);
+    });
+
+    Then('the request succeeds', () => {
+      expect(response.status).to.equal(200);
+    });
+
+    When('a request presents an access token of type application/at+jwt', async () => {
+      const token = await makeIdToken({ aud: AUDIENCE }, { typ: 'application/at+jwt' });
+      response = await request(app).get('/api').set('authorization', `Bearer ${token}`);
+    });
+
+    Then('the request succeeds as well', () => {
+      expect(response.status).to.equal(200);
+    });
+
+    When('a request presents an id token for the audience', async () => {
+      const token = await makeIdToken({ aud: AUDIENCE });
+      response = await request(app).get('/api').set('authorization', `Bearer ${token}`);
+    });
+
+    Then('it is rejected with 401', () => {
+      expect(response.status).to.equal(401);
+      expect(response.headers['www-authenticate']).to.equal('Bearer error="invalid_token"');
+    });
+  });
+
+  Scenario('an API that restricts the signing algorithms', () => {
+    before(() => {
+      setupDiscovery().persist();
+      setupJwks();
+    });
+    after(nock.cleanAll);
+
+    /** @type {import('supertest').Response} */
+    let response;
+    When('a request presents an RS256 token to an API that accepts RS256', async () => {
+      const token = await makeIdToken({ aud: AUDIENCE });
+      response = await request(createApi({ algorithms: ['RS256'] }))
+        .get('/api')
+        .set('authorization', `Bearer ${token}`);
+    });
+
+    Then('the request succeeds', () => {
+      expect(response.status).to.equal(200);
+    });
+
+    When('a request presents an RS256 token to an API that only accepts ES256', async () => {
+      const token = await makeIdToken({ aud: AUDIENCE });
+      response = await request(createApi({ algorithms: ['ES256'] }))
+        .get('/api')
+        .set('authorization', `Bearer ${token}`);
+    });
+
+    Then('it is rejected with 401', () => {
+      expect(response.status).to.equal(401);
+      expect(response.headers['www-authenticate']).to.equal('Bearer error="invalid_token"');
+    });
+  });
+
   Scenario('issuer discovery fails on the first request', () => {
     after(nock.cleanAll);
 
@@ -452,6 +539,16 @@ Feature('Bearer authentication', () => {
     Then('the request is answered with 503 as well', () => {
       expect(response.status).to.equal(503);
     });
+
+    When('the discovery document is for another issuer', async () => {
+      setupDiscovery(undefined, { issuer: 'https://other.example.com/' });
+      const token = await makeIdToken({ aud: AUDIENCE, iss: 'https://other.example.com/' });
+      response = await request(createApi()).get('/api').set('authorization', `Bearer ${token}`);
+    });
+
+    Then('the token of that issuer is not accepted, the request is answered with 503', () => {
+      expect(response.status).to.equal(503);
+    });
   });
 
   Scenario('issuer keys cannot be fetched', () => {
@@ -541,6 +638,23 @@ Feature('Bearer authentication', () => {
         expect(() => requiresBearerAuth({ issuerBaseURL: ISSUER, audience: AUDIENCE, httpTimeout }), String(httpTimeout)).to.throw(
           TypeError,
           'httpTimeout'
+        );
+      }
+    });
+
+    And('it throws on an invalid typ', () => {
+      for (const typ of ['', 42]) {
+        // @ts-ignore
+        expect(() => requiresBearerAuth({ issuerBaseURL: ISSUER, audience: AUDIENCE, typ }), String(typ)).to.throw(TypeError, 'typ');
+      }
+    });
+
+    And('it throws on invalid algorithms', () => {
+      for (const algorithms of [[], 'RS256', [''], [42]]) {
+        // @ts-ignore
+        expect(() => requiresBearerAuth({ issuerBaseURL: ISSUER, audience: AUDIENCE, algorithms }), String(algorithms)).to.throw(
+          TypeError,
+          'algorithms'
         );
       }
     });

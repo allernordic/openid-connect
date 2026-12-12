@@ -29,7 +29,7 @@ Feature('Configuration', () => {
     Given('an app is setup with minimal configuration', () => {
       app = createApp(
         auth({
-          secret: 'supers3cret',
+          secret: 'supers3cret-of-at-least-32-characters',
           baseURL: 'http://example.local',
           clientID: 'default-client-id',
           clientSecret: 'supers3cret',
@@ -122,7 +122,7 @@ Feature('Configuration', () => {
       app.set('trust proxy', true);
       app.use(
         auth({
-          secret: 'supers3cret',
+          secret: 'supers3cret-of-at-least-32-characters',
           baseURL: 'autodetect',
           clientID: 'default-client-id',
           clientSecret: 'supers3cret',
@@ -227,7 +227,7 @@ Feature('Configuration', () => {
       app.set('trust proxy', true);
       app.use(
         auth({
-          secret: 'supers3cret',
+          secret: 'supers3cret-of-at-least-32-characters',
           baseURL: 'autodetect',
           clientID: 'default-client-id',
           issuerBaseURL: 'https://auth.local',
@@ -280,7 +280,7 @@ Feature('Configuration', () => {
       app.set('trust proxy', true);
       app.use(
         auth({
-          secret: 'supers3cret',
+          secret: 'supers3cret-of-at-least-32-characters',
           baseURL: 'autodetect',
           clientID: 'default-client-id',
           clientSecret: 'supers3cret',
@@ -376,7 +376,7 @@ Feature('Configuration', () => {
       app = express();
       app.use(
         auth({
-          secret: 'supers3cret',
+          secret: 'supers3cret-of-at-least-32-characters',
           baseURL: 'autodetect',
           clientID: 'default-client-id',
           clientSecret: 'supers3cret',

@@ -15,10 +15,10 @@ import { CustomStore } from './helpers/custom-store.js';
 import { setupDiscovery, setupJwks } from './helpers/openid-helper.js';
 
 const clientID = '__test_client_id__';
-const expectedDefaultState = encodeState({ returnTo: 'https://example.org' });
+const expectedDefaultState = encodeState({ returnTo: '/custom-redirect' });
 
 const defaultConfig = {
-  secret: '__test_session_secret__',
+  secret: '__test_session_secret_of_32_characters__',
   clientID: clientID,
   baseURL: 'http://example.local',
   issuerBaseURL: 'https://op.example.com',
@@ -677,7 +677,51 @@ describe('callback response_mode: form_post', () => {
     const response = await hybridCallback();
 
     expect(response.statusCode, response.text).to.equal(302);
-    expect(response.headers.location).to.equal('https://example.org');
+    expect(response.headers.location).to.equal('/custom-redirect');
+  });
+
+  it('should redirect to an absolute returnTo on the origin of baseURL', async () => {
+    const response = await hybridCallback(undefined, { state: encodeState({ returnTo: 'http://example.local/custom-redirect' }) });
+
+    expect(response.statusCode, response.text).to.equal(302);
+    expect(response.headers.location).to.equal('http://example.local/custom-redirect');
+  });
+
+  it('should redirect to a relative returnTo with an autodetected baseURL', async () => {
+    const response = await hybridCallback(undefined, undefined, { baseURL: 'autodetect', session: { cookie: { secure: false } } });
+
+    expect(response.statusCode, response.text).to.equal(302);
+    expect(response.headers.location).to.equal('/custom-redirect');
+  });
+
+  it('should redirect to baseURL when returnTo from state is on another origin', async () => {
+    const otherOrigins = [
+      'https://example.org',
+      '//example.org',
+      '/\\example.org',
+      'http://example.local@example.org',
+      'https://[invalid',
+      // eslint-disable-next-line no-script-url -- a redirect target that must be refused
+      'javascript:alert(1)',
+    ];
+    for (const returnTo of otherOrigins) {
+      setupDiscovery();
+      const response = await hybridCallback(undefined, { state: encodeState({ returnTo }) });
+
+      expect(response.statusCode, response.text).to.equal(302);
+      expect(response.headers.location, returnTo).to.equal('http://example.local');
+    }
+  });
+
+  it('should redirect to the request origin when returnTo from state is on another origin with an autodetected baseURL', async () => {
+    const response = await hybridCallback(
+      undefined,
+      { state: encodeState({ returnTo: 'https://example.org' }) },
+      { baseURL: 'autodetect', session: { cookie: { secure: false } } }
+    );
+
+    expect(response.statusCode, response.text).to.equal(302);
+    expect(response.headers.location).to.match(/^http:\/\/127\.0\.0\.1:\d+$/);
   });
 
   it('should accept a recent auth_time when the transaction carries max_age', async () => {
@@ -902,14 +946,16 @@ describe('callback response_mode: form_post', () => {
  * Post a code id_token callback with a matching transaction cookie and mocked token endpoint
  * @param {Record<string, any>} [idTokenClaims] extra id token claims
  * @param {Record<string, string | number>} [transaction] transaction cookie overrides
+ * @param {Record<string, any>} [config] auth config overrides
  */
-async function hybridCallback(idTokenClaims, transaction) {
+async function hybridCallback(idTokenClaims, transaction, config) {
   setupJwks();
 
   const agent = request.agent(
     createApp(
       auth({
         ...defaultConfig,
+        ...config,
         authorizationParams: {
           response_type: 'code id_token',
         },

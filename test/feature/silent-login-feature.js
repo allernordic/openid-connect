@@ -22,7 +22,7 @@ Feature('silent login', () => {
     Given('a client server is setup', () => {
       app = createApp(
         auth({
-          secret: '__test_session_secret__',
+          secret: '__test_session_secret_of_32_characters__',
           clientID: '__test_client_id__',
           baseURL: 'http://example.local',
           issuerBaseURL: 'https://op.example.com',
@@ -137,7 +137,7 @@ Feature('silent login', () => {
       agent = request.agent(
         createApp(
           auth({
-            secret: '__test_session_secret__',
+            secret: '__test_session_secret_of_32_characters__',
             clientID: '__test_client_id__',
             baseURL: 'http://example.local',
             issuerBaseURL: 'https://op.example.com',

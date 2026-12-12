@@ -25,8 +25,9 @@ declare module '@aller/openid-connect' {
 	 * The verified token is exposed as `req.bearerAuth = { payload, protectedHeader, token }`, and the
 	 * `requiresAuth` family can be chained after this middleware to authorize on its claims. A missing or
 	 * invalid token is rejected with an `UnauthorizedError` (401) whose `headers` carry the `WWW-Authenticate`
-	 * challenge to apply to the response. If the issuer is unavailable, so that the token cannot be verified, the
-	 * request fails with a `ServiceUnavailableError` (503). With `fallthrough: true` a request without a token continues unauthenticated.
+	 * challenge to apply to the response. A token without an `exp` claim is invalid. If the issuer is unavailable, so that the
+	 * token cannot be verified, the request fails with a `ServiceUnavailableError` (503). With `fallthrough: true` a request
+	 * without a token continues unauthenticated.
 	 *
 	 * */
 	export function requiresBearerAuth(params: BearerAuthParams): import("express").RequestHandler;
@@ -246,7 +247,9 @@ declare module '@aller/openid-connect' {
 	authorizationParams?: AuthorizationParameters;
 
 	/**
-	 *  URL to return to after login, overrides the Default is {@link express!Request.originalUrl Request.originalUrl}
+	 *  URL to return to after login, overrides the Default is {@link express!Request.originalUrl Request.originalUrl}.
+	 *  Must be on the origin of {@link ConfigParams.baseURL baseURL}, or of the request when it is `'autodetect'`,
+	 *  else the login returns to `baseURL`
 	 */
 	returnTo?: string;
 
@@ -315,9 +318,10 @@ declare module '@aller/openid-connect' {
 	/**
 	 * REQUIRED. The secret(s) used to derive an encryption key for the user identity in a stateless session cookie,
 	 * to sign the transient cookies used by the login callback and to sign the custom session store cookies if
-	 * {@Link signSessionStoreCookie} is `true`. Use a single string key or array of keys. Secrets must be at least 8 characters long.
-	 * If an array of secrets is provided, only the first element will be used to sign or encrypt the values, while all
-	 * the elements will be considered when decrypting or verifying the values.
+	 * {@Link signSessionStoreCookie} is `true`. Use a single string key or array of keys. A secret must be at least 8 characters or bytes. Use at
+	 * least 32, e.g. from `openssl rand -hex 32`: a shorter first secret logs a debug warning, and 32 will be required in the next
+	 * major version. If an array of secrets is provided, only the first element will be used to sign or encrypt the values,
+	 * while all the elements will be considered when decrypting or verifying the values.
 	 */
 	secret?: string | Uint8Array | Array<string | Uint8Array>;
 
@@ -906,6 +910,16 @@ declare module '@aller/openid-connect' {
 	 * is still rejected. Default `false`.
 	 */
 	fallthrough?: boolean;
+	/**
+	 * Required `typ` header of the token, e.g. `'at+jwt'` for RFC 9068 access tokens, so that other tokens
+	 * of the issuer, such as ID tokens, are rejected. Compared case insensitively and without the `application/`
+	 * prefix. Default: not checked, since not every issuer sets it.
+	 */
+	typ?: string;
+	/**
+	 * Accepted signing algorithms, e.g. `['RS256']`. Default: any algorithm that a key of the issuer JWKS can verify.
+	 */
+	algorithms?: string[];
   }
 
   enum ClientAssertionSigningAlg {
@@ -1130,7 +1144,9 @@ declare module '@aller/openid-connect/fetch' {
 	authorizationParams?: AuthorizationParameters;
 
 	/**
-	 *  URL to return to after login, overrides the Default is {@link express!Request.originalUrl Request.originalUrl}
+	 *  URL to return to after login, overrides the Default is {@link express!Request.originalUrl Request.originalUrl}.
+	 *  Must be on the origin of {@link ConfigParams.baseURL baseURL}, or of the request when it is `'autodetect'`,
+	 *  else the login returns to `baseURL`
 	 */
 	returnTo?: string;
 
@@ -1145,7 +1161,8 @@ declare module '@aller/openid-connect/fetch' {
    */
   interface LogoutOptions {
 	/**
-	 *  URL to returnTo after logout, overrides the Default in {@link ConfigParams.routes routes.postLogoutRedirect}
+	 *  URL to returnTo after logout, overrides the Default in {@link ConfigParams.routes routes.postLogoutRedirect}.
+	 *  Ignored unless it is on the origin of {@link ConfigParams.baseURL baseURL}, or of the request when it is `'autodetect'`
 	 */
 	returnTo?: string;
 
@@ -1227,9 +1244,10 @@ declare module '@aller/openid-connect/fetch' {
 	/**
 	 * REQUIRED. The secret(s) used to derive an encryption key for the user identity in a stateless session cookie,
 	 * to sign the transient cookies used by the login callback and to sign the custom session store cookies if
-	 * {@Link signSessionStoreCookie} is `true`. Use a single string key or array of keys. Secrets must be at least 8 characters long.
-	 * If an array of secrets is provided, only the first element will be used to sign or encrypt the values, while all
-	 * the elements will be considered when decrypting or verifying the values.
+	 * {@Link signSessionStoreCookie} is `true`. Use a single string key or array of keys. A secret must be at least 8 characters or bytes. Use at
+	 * least 32, e.g. from `openssl rand -hex 32`: a shorter first secret logs a debug warning, and 32 will be required in the next
+	 * major version. If an array of secrets is provided, only the first element will be used to sign or encrypt the values,
+	 * while all the elements will be considered when decrypting or verifying the values.
 	 */
 	secret?: string | Uint8Array | Array<string | Uint8Array>;
 
@@ -2405,7 +2423,9 @@ declare module '@aller/openid-connect/hono' {
 	authorizationParams?: AuthorizationParameters;
 
 	/**
-	 *  URL to return to after login, overrides the Default is {@link express!Request.originalUrl Request.originalUrl}
+	 *  URL to return to after login, overrides the Default is {@link express!Request.originalUrl Request.originalUrl}.
+	 *  Must be on the origin of {@link ConfigParams.baseURL baseURL}, or of the request when it is `'autodetect'`,
+	 *  else the login returns to `baseURL`
 	 */
 	returnTo?: string;
 
@@ -2420,7 +2440,8 @@ declare module '@aller/openid-connect/hono' {
    */
   interface LogoutOptions {
 	/**
-	 *  URL to returnTo after logout, overrides the Default in {@link ConfigParams.routes routes.postLogoutRedirect}
+	 *  URL to returnTo after logout, overrides the Default in {@link ConfigParams.routes routes.postLogoutRedirect}.
+	 *  Ignored unless it is on the origin of {@link ConfigParams.baseURL baseURL}, or of the request when it is `'autodetect'`
 	 */
 	returnTo?: string;
 
@@ -2502,9 +2523,10 @@ declare module '@aller/openid-connect/hono' {
 	/**
 	 * REQUIRED. The secret(s) used to derive an encryption key for the user identity in a stateless session cookie,
 	 * to sign the transient cookies used by the login callback and to sign the custom session store cookies if
-	 * {@Link signSessionStoreCookie} is `true`. Use a single string key or array of keys. Secrets must be at least 8 characters long.
-	 * If an array of secrets is provided, only the first element will be used to sign or encrypt the values, while all
-	 * the elements will be considered when decrypting or verifying the values.
+	 * {@Link signSessionStoreCookie} is `true`. Use a single string key or array of keys. A secret must be at least 8 characters or bytes. Use at
+	 * least 32, e.g. from `openssl rand -hex 32`: a shorter first secret logs a debug warning, and 32 will be required in the next
+	 * major version. If an array of secrets is provided, only the first element will be used to sign or encrypt the values,
+	 * while all the elements will be considered when decrypting or verifying the values.
 	 */
 	secret?: string | Uint8Array | Array<string | Uint8Array>;
 
@@ -3709,7 +3731,9 @@ declare module '@aller/openid-connect/next' {
 	authorizationParams?: AuthorizationParameters;
 
 	/**
-	 *  URL to return to after login, overrides the Default is {@link express!Request.originalUrl Request.originalUrl}
+	 *  URL to return to after login, overrides the Default is {@link express!Request.originalUrl Request.originalUrl}.
+	 *  Must be on the origin of {@link ConfigParams.baseURL baseURL}, or of the request when it is `'autodetect'`,
+	 *  else the login returns to `baseURL`
 	 */
 	returnTo?: string;
 
@@ -3724,7 +3748,8 @@ declare module '@aller/openid-connect/next' {
    */
   interface LogoutOptions {
 	/**
-	 *  URL to returnTo after logout, overrides the Default in {@link ConfigParams.routes routes.postLogoutRedirect}
+	 *  URL to returnTo after logout, overrides the Default in {@link ConfigParams.routes routes.postLogoutRedirect}.
+	 *  Ignored unless it is on the origin of {@link ConfigParams.baseURL baseURL}, or of the request when it is `'autodetect'`
 	 */
 	returnTo?: string;
 
@@ -3806,9 +3831,10 @@ declare module '@aller/openid-connect/next' {
 	/**
 	 * REQUIRED. The secret(s) used to derive an encryption key for the user identity in a stateless session cookie,
 	 * to sign the transient cookies used by the login callback and to sign the custom session store cookies if
-	 * {@Link signSessionStoreCookie} is `true`. Use a single string key or array of keys. Secrets must be at least 8 characters long.
-	 * If an array of secrets is provided, only the first element will be used to sign or encrypt the values, while all
-	 * the elements will be considered when decrypting or verifying the values.
+	 * {@Link signSessionStoreCookie} is `true`. Use a single string key or array of keys. A secret must be at least 8 characters or bytes. Use at
+	 * least 32, e.g. from `openssl rand -hex 32`: a shorter first secret logs a debug warning, and 32 will be required in the next
+	 * major version. If an array of secrets is provided, only the first element will be used to sign or encrypt the values,
+	 * while all the elements will be considered when decrypting or verifying the values.
 	 */
 	secret?: string | Uint8Array | Array<string | Uint8Array>;
 

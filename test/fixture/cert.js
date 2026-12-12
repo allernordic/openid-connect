@@ -85,8 +85,9 @@ export const kid = jwkKey.kid;
 /**
  * Make an id token
  * @param {Record<string, any>} [payload]
+ * @param {Record<string, any>} [header] protected header overrides, e.g. `typ`
  */
-export async function makeIdToken(payload = {}) {
+export async function makeIdToken(payload = {}, header = {}) {
   const epoch = Math.floor(Date.now() / 1000);
   const mergedPayload = {
     nickname: '__test_nickname__',
@@ -104,7 +105,9 @@ export async function makeIdToken(payload = {}) {
     const privateKey = await importJWK(jwkKey, 'RS256');
 
     // Create properly signed JWT
-    const jwt = await new SignJWT(mergedPayload).setProtectedHeader({ alg: 'RS256', typ: 'JWT', kid: jwkKey.kid }).sign(privateKey);
+    const jwt = await new SignJWT(mergedPayload)
+      .setProtectedHeader({ alg: 'RS256', typ: 'JWT', kid: jwkKey.kid, ...header })
+      .sign(privateKey);
 
     return jwt;
   } catch (error) {

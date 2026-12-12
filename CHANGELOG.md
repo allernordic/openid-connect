@@ -4,7 +4,14 @@
 
 ### Breaking
 
-- `secret` is validated without Joi's `binary` type: a string shorter than 8 characters fails with `"secret" length must be at least 8 characters long` instead of `"secret" does not match any of the allowed types`, and any `Uint8Array` of at least 8 bytes is accepted, not only a `Buffer`
+- `secret` is validated without Joi's `binary` type: any `Uint8Array` is accepted, not only a `Buffer`, and errors name the entry and its limit, e.g. `"secret[0]" length must be at least 8 characters long` instead of `"secret" does not match any of the allowed types`. An empty array is rejected
+- after login the user is redirected to `returnTo` only when it is on the origin of `baseURL`, or of the request with `baseURL: 'autodetect'`, else to `baseURL`. Logout ignores a `returnTo` on another origin and redirects to `routes.postLogoutRedirect`. A `returnTo` taken from the request, e.g. `res.oidc.login({ returnTo: req.query.returnTo })`, could send the user to any site
+
+### Security
+
+- a `secret` shorter than 32 characters or bytes logs a debug warning, 32 will be required in the next major version. A secret can be guessed offline against any session cookie, the attacker's own included, and with it session cookies can be made for any user. Generate one with `openssl rand -hex 32`, and move to it as described in "Rotating the secret" in the README
+- `requiresBearerAuth` rejects tokens without an `exp` claim, which were valid forever
+- `requiresBearerAuth` fails with a `ServiceUnavailableError` (503) when the discovery document is for another issuer than `issuerBaseURL`, as required by RFC 8414
 
 ### Additions
 
@@ -14,6 +21,7 @@
 - a framework free Fetch API handler as `@aller/openid-connect/fetch`: `auth().handler(app, { guard, onError })` answers a `Request` with a `Response`, for `Bun.serve()`, `Deno.serve()` or Node.js `http`
 - `KVStore` as `@aller/openid-connect/kv`, a session and Back-Channel Logout store on Cloudflare Workers KV
 - `express` is an optional peer dependency, as are `hono` and `next`
+- `requiresBearerAuth` options `typ`, e.g. `'at+jwt'` to accept only RFC 9068 access tokens and not id tokens for the same audience, and `algorithms` to restrict the signing algorithms
 
 ### Fixes
 

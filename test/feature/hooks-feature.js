@@ -23,7 +23,7 @@ import { setupDiscovery, setupJwks } from '../helpers/openid-helper.js';
       Given('a client server is setup with after callback hook', () => {
         app = createApp(
           auth({
-            secret: '__test_session_secret__',
+            secret: '__test_session_secret_of_32_characters__',
             clientID: '__test_client_id__',
             baseURL: 'http://example.local',
             issuerBaseURL: 'https://op.example.com',
@@ -142,7 +142,7 @@ import { setupDiscovery, setupJwks } from '../helpers/openid-helper.js';
       Given('a client server is setup with broken after callback hook', () => {
         app = createApp(
           auth({
-            secret: '__test_session_secret__',
+            secret: '__test_session_secret_of_32_characters__',
             clientID: '__test_client_id__',
             baseURL: 'http://example.local',
             issuerBaseURL: 'https://op.example.com',
@@ -212,7 +212,7 @@ Feature('backchannel logout hooks', () => {
 
       app = createApp(
         auth({
-          secret: '__test_session_secret__',
+          secret: '__test_session_secret_of_32_characters__',
           clientID: '__test_client_id__',
           baseURL: 'http://example.local',
           issuerBaseURL: 'https://openid.local',

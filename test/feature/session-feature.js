@@ -27,7 +27,7 @@ Feature('session', () => {
     Given('a client server is deployed secrets', () => {
       app = createApp(
         auth({
-          secret: ['supers3cret', 'oldsupers3cret'],
+          secret: ['supers3cret-of-at-least-32-characters', 'oldsupers3cret-of-at-least-32-characters'],
           clientID: '__test_client_id__',
           baseURL: 'http://example.local',
           issuerBaseURL: 'https://op.example.com',
@@ -78,7 +78,7 @@ Feature('session', () => {
     });
 
     And('session cookie can be decrypted using jose', async () => {
-      const keyStore = getEncryptionKeyStore(['supers3cret', 'oldsupers3cret']);
+      const keyStore = getEncryptionKeyStore(['supers3cret-of-at-least-32-characters', 'oldsupers3cret-of-at-least-32-characters']);
       await compactDecrypt(appSessionCookie.value, keyStore[0]);
     });
 
@@ -89,7 +89,7 @@ Feature('session', () => {
     Given('new client server is deployed with rotated secrets', () => {
       rotatedApp = createApp(
         auth({
-          secret: ['newsupers3cret', 'supers3cret'],
+          secret: ['newsupers3cret-of-at-least-32-characters', 'supers3cret-of-at-least-32-characters'],
           clientID: '__test_client_id__',
           baseURL: 'http://example.local',
           issuerBaseURL: 'https://op.example.com',
@@ -122,7 +122,7 @@ Feature('session', () => {
     Given('client server is deployed with totally new rotated secrets', () => {
       const newestRotatedApp = createApp(
         auth({
-          secret: ['recentsupers3cret', 'notsorecents3cret'],
+          secret: ['recentsupers3cret-of-at-least-32-characters', 'notsorecents3cret-of-at-least-32-characters'],
           clientID: '__test_client_id__',
           baseURL: 'http://example.local',
           issuerBaseURL: 'https://op.example.com',
@@ -169,7 +169,7 @@ Feature('session', () => {
       Given('a client server is deployed', () => {
         app = createApp(
           auth({
-            secret: ['supers3cret', 'oldsupers3cret'],
+            secret: ['supers3cret-of-at-least-32-characters', 'oldsupers3cret-of-at-least-32-characters'],
             clientID: '__test_client_id__',
             baseURL: 'http://example.local',
             issuerBaseURL: 'https://op.example.com',
@@ -257,7 +257,7 @@ Feature('session', () => {
       Given('a client server is deployed', () => {
         app = createApp(
           auth({
-            secret: ['supers3cret', 'oldsupers3cret'],
+            secret: ['supers3cret-of-at-least-32-characters', 'oldsupers3cret-of-at-least-32-characters'],
             clientID: '__test_client_id__',
             baseURL: 'http://example.local',
             issuerBaseURL: 'https://op.example.com',
@@ -359,7 +359,7 @@ Feature('session', () => {
       let agent;
       Given('a client server is deployed with a middleware that unsets session', () => {
         const route = auth({
-          secret: ['supers3cret', 'oldsupers3cret'],
+          secret: ['supers3cret-of-at-least-32-characters', 'oldsupers3cret-of-at-least-32-characters'],
           clientID: '__test_client_id__',
           baseURL: 'http://example.local',
           issuerBaseURL: issuer,

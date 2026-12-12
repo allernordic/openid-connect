@@ -1,7 +1,7 @@
 import { getConfig } from '../src/config.js';
 
 const defaultConfig = {
-  secret: '__test_session_secret__',
+  secret: '__test_session_secret_of_32_characters__',
   clientID: '__test_client_id__',
   issuerBaseURL: 'https://op.example.com',
   baseURL: 'https://example.org',
@@ -134,7 +134,7 @@ describe('get config', () => {
     const sessionIdGenerator = () => '1235';
     const config = getConfig({
       ...defaultConfig,
-      secret: ['__test_session_secret_1__', '__test_session_secret_2__'],
+      secret: ['__test_session_secret_1_of_32_characters__', '__test_session_secret_2_of_32_characters__'],
       session: {
         name: '__test_custom_session_name__',
         rollingDuration: 1234567890,
@@ -150,7 +150,7 @@ describe('get config', () => {
     });
 
     expect(config).to.deep.include({
-      secret: ['__test_session_secret_1__', '__test_session_secret_2__'],
+      secret: ['__test_session_secret_1_of_32_characters__', '__test_session_secret_2_of_32_characters__'],
       transactionCookie: {
         sameSite: 'strict',
         name: 'auth_verification',
@@ -202,11 +202,11 @@ describe('get config', () => {
   it('should set default transaction cookie sameSite configuration', () => {
     const config = getConfig({
       ...defaultConfig,
-      secret: ['__test_session_secret_1__', '__test_session_secret_2__'],
+      secret: ['__test_session_secret_1_of_32_characters__', '__test_session_secret_2_of_32_characters__'],
     });
 
     expect(config).to.deep.include({
-      secret: ['__test_session_secret_1__', '__test_session_secret_2__'],
+      secret: ['__test_session_secret_1_of_32_characters__', '__test_session_secret_2_of_32_characters__'],
       transactionCookie: {
         sameSite: 'Lax',
         name: 'auth_verification',
@@ -217,7 +217,7 @@ describe('get config', () => {
   it('should set default transaction cookie sameSite configuration from session cookie configuration', () => {
     const config = getConfig({
       ...defaultConfig,
-      secret: ['__test_session_secret_1__', '__test_session_secret_2__'],
+      secret: ['__test_session_secret_1_of_32_characters__', '__test_session_secret_2_of_32_characters__'],
       session: {
         cookie: {
           sameSite: /** @type {any} */ ('Strict'),
@@ -226,7 +226,7 @@ describe('get config', () => {
     });
 
     expect(config).to.deep.include({
-      secret: ['__test_session_secret_1__', '__test_session_secret_2__'],
+      secret: ['__test_session_secret_1_of_32_characters__', '__test_session_secret_2_of_32_characters__'],
       transactionCookie: {
         sameSite: 'strict',
         name: 'auth_verification',
@@ -237,7 +237,7 @@ describe('get config', () => {
   it('should set custom transaction cookie configuration', () => {
     const config = getConfig({
       ...defaultConfig,
-      secret: ['__test_session_secret_1__', '__test_session_secret_2__'],
+      secret: ['__test_session_secret_1_of_32_characters__', '__test_session_secret_2_of_32_characters__'],
       transactionCookie: {
         sameSite: /** @type {any} */ ('Strict'),
         name: 'CustomTxnCookie',
@@ -250,7 +250,7 @@ describe('get config', () => {
     });
 
     expect(config).to.deep.include({
-      secret: ['__test_session_secret_1__', '__test_session_secret_2__'],
+      secret: ['__test_session_secret_1_of_32_characters__', '__test_session_secret_2_of_32_characters__'],
       transactionCookie: {
         sameSite: 'Strict',
         name: 'CustomTxnCookie',
@@ -355,9 +355,9 @@ describe('get config', () => {
     expect(() => {
       getConfig({
         ...defaultConfig,
-        secret: /** @type {any} */ ({ key: '__test_session_secret__' }),
+        secret: /** @type {any} */ ({ key: '__test_session_secret_of_32_characters__' }),
       });
-    }).to.throw('"secret" must be one of [string, binary, array]');
+    }).to.throw('"secret" must be a string, bytes or an array of them');
   });
 
   it('should fail when app session cookie httpOnly is not a boolean', () => {
@@ -377,7 +377,7 @@ describe('get config', () => {
     expect(() => {
       getConfig({
         ...defaultConfig,
-        secret: '__test_session_secret__',
+        secret: '__test_session_secret_of_32_characters__',
         session: {
           cookie: {
             secure: /** @type {any} */ ('__invalid_secure__'),
@@ -391,7 +391,7 @@ describe('get config', () => {
     expect(() => {
       getConfig({
         ...defaultConfig,
-        secret: '__test_session_secret__',
+        secret: '__test_session_secret_of_32_characters__',
         session: {
           cookie: {
             sameSite: /** @type {any} */ ('__invalid_samesite__'),
@@ -405,7 +405,7 @@ describe('get config', () => {
     expect(() => {
       getConfig({
         ...defaultConfig,
-        secret: '__test_session_secret__',
+        secret: '__test_session_secret_of_32_characters__',
         session: {
           cookie: {
             domain: /** @type {any} */ (false),
@@ -444,6 +444,8 @@ describe('get config', () => {
     expect(getConfig({ ...defaultConfig, secret: ['12345678', secret] }).secret).to.deep.equal(['12345678', secret]);
     const bytes = new TextEncoder().encode('12345678');
     expect(getConfig({ ...defaultConfig, secret: bytes }).secret).to.equal(bytes);
+    const long = 'x'.repeat(32);
+    expect(getConfig({ ...defaultConfig, secret: [long, '12345678'] }).secret).to.deep.equal([long, '12345678']);
   });
 
   it("shouldn't allow a secret of less than 8 chars", () => {
@@ -453,9 +455,21 @@ describe('get config', () => {
     );
     expect(() => getConfig({ ...defaultConfig, secret: ['short', 'too'] })).to.throw(
       TypeError,
-      '"secret[0]" does not match any of the allowed types'
+      '"secret[0]" length must be at least 8 characters long'
+    );
+    expect(() => getConfig({ ...defaultConfig, secret: ['12345678', 'short'] })).to.throw(
+      TypeError,
+      '"secret[1]" length must be at least 8 characters long'
     );
     expect(() => getConfig({ ...defaultConfig, secret: Buffer.from('short') })).to.throw(TypeError, '"secret" must be at least 8 bytes');
+    expect(() => getConfig({ ...defaultConfig, secret: ['12345678', Buffer.from('short')] })).to.throw(
+      TypeError,
+      '"secret[1]" must be at least 8 bytes'
+    );
+  });
+
+  it("shouldn't allow an empty list of secrets", () => {
+    expect(() => getConfig({ ...defaultConfig, secret: [] })).to.throw(TypeError, '"secret" does not contain 1 required value(s)');
   });
 
   it('should allow code flow without client secret (public client with PKCE)', () => {

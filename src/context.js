@@ -284,7 +284,12 @@ export class ResponseContext {
     const ex = this.#ex;
 
     try {
-      let returnUrl = options?.returnTo || config.routes.postLogoutRedirect;
+      let returnUrl = config.routes.postLogoutRedirect;
+      if (options?.returnTo && isSameOrigin(options.returnTo, this.baseURL)) {
+        returnUrl = options.returnTo;
+      } else if (options?.returnTo) {
+        debug('req.oidc.logout() refused returnTo %s on another origin', options.returnTo);
+      }
       debug('req.oidc.logout() with return url: %s', returnUrl);
 
       if (new URL(returnUrl, 'http://__nohost').origin === 'http://__nohost') {
@@ -418,8 +423,10 @@ export class ResponseContext {
       if (sessionChanged) await this.cookieApi.restoreSession(previousSession);
     }
 
-    const redirectTo = state?.returnTo || this.baseURL;
-    return ex.redirect(redirectTo);
+    const returnTo = state?.returnTo;
+    if (returnTo && isSameOrigin(returnTo, this.baseURL)) return ex.redirect(returnTo);
+    if (returnTo) debug('refused returnTo %s on another origin, redirecting to %s', returnTo, this.baseURL);
+    return ex.redirect(this.baseURL);
   }
 
   async backchannelLogout() {
@@ -579,5 +586,18 @@ export class ResponseContext {
       post_logout_redirect_uri: returnUrl,
       ...logoutParams,
     });
+  }
+}
+
+/**
+ * Whether a redirect target stays on the origin of the app, so that it cannot send the user to another site
+ * @param {string} url absolute, or relative to `baseURL`
+ * @param {string} baseURL
+ */
+function isSameOrigin(url, baseURL) {
+  try {
+    return new URL(url, baseURL).origin === new URL(baseURL).origin;
+  } catch {
+    return false;
   }
 }

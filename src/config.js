@@ -11,6 +11,14 @@ const debug = Debug('config');
 
 const isHttps = /^https:/i;
 
+const MIN_SECRET_LENGTH = 8;
+
+/**
+ * Shortest secret without a warning, the minimum from the next major version. A secret can be guessed offline against any
+ * session cookie, e.g. the attacker's own
+ */
+const RECOMMENDED_SECRET_LENGTH = 32;
+
 const defaultSessionIdGenerator = () => randomBytes(16).toString('hex');
 
 /**
@@ -21,7 +29,7 @@ const BytesJoi = Joi.extend({
   type: 'binary',
   base: Joi.any(),
   messages: {
-    'binary.base': '{{#label}} must be a buffer',
+    'binary.base': '{{#label}} must be a string or bytes',
     'binary.min': '{{#label}} must be at least {{#limit}} bytes',
   },
   validate(value, helpers) {
@@ -41,11 +49,16 @@ const BytesJoi = Joi.extend({
 });
 
 const paramsSchema = Joi.object({
-  secret: Joi.alternatives([
-    Joi.string().min(8),
-    BytesJoi.binary().min(8),
-    Joi.array().items(Joi.string().min(8), BytesJoi.binary().min(8)),
-  ]).required(),
+  secret: Joi.alternatives()
+    .conditional(Joi.array(), {
+      then: Joi.array()
+        .ordered(secretSchema(MIN_SECRET_LENGTH, RECOMMENDED_SECRET_LENGTH).required())
+        .items(secretSchema(MIN_SECRET_LENGTH)),
+      otherwise: secretSchema(MIN_SECRET_LENGTH, RECOMMENDED_SECRET_LENGTH).messages({
+        'binary.base': '{{#label}} must be a string, bytes or an array of them',
+      }),
+    })
+    .required(),
   session: Joi.object({
     rolling: Joi.boolean().optional().default(true),
     rollingDuration: Joi.when(Joi.ref('rolling'), {
@@ -284,4 +297,26 @@ export function getConfig(config) {
   }
 
   return value;
+}
+
+/**
+ * Schema of a secret, a string of at least `min` characters or bytes of at least `min` bytes,
+ * with a warning when it is shorter than `recommended`
+ * @param {number} min
+ * @param {number} [recommended]
+ */
+function secretSchema(min, recommended) {
+  /** @type {Joi.CustomValidator} */
+  const warnShort = (value, { warn }) => {
+    if (value.length < recommended) warn('secret.short', { recommended });
+    return value;
+  };
+  const messages = {
+    'secret.short':
+      '{{#label}} is shorter than {{#recommended}} characters or bytes, which will be required in the next major version. Generate one with `openssl rand -hex 32`',
+  };
+  return Joi.alternatives().conditional(Joi.string(), {
+    then: Joi.string().min(min).custom(warnShort).messages(messages),
+    otherwise: BytesJoi.binary().min(min).custom(warnShort).messages(messages),
+  });
 }

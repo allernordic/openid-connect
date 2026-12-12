@@ -50,7 +50,7 @@ const app = express();
 app.use(
   auth({
     baseURL: 'autodetect',
-    secret: 'supers3cret',
+    secret: 'a-random-secret-of-at-least-32-characters',
     clientID: 'insecure-client-id',
     issuerBaseURL: 'https://op.example.com',
     authorizationParams: {
@@ -83,7 +83,7 @@ const app = new Hono();
 app.use(
   auth({
     baseURL: 'https://app.example.com',
-    secret: 'supers3cret',
+    secret: 'a-random-secret-of-at-least-32-characters',
     clientID: 'insecure-client-id',
     issuerBaseURL: 'https://op.example.com',
     authRequired: false,
@@ -122,7 +122,7 @@ let oidc;
 app.use((c, next) => {
   oidc ??= auth({
     baseURL: 'https://app.example.com',
-    secret: 'supers3cret',
+    secret: 'a-random-secret-of-at-least-32-characters',
     clientID: 'insecure-client-id',
     issuerBaseURL: 'https://op.example.com',
     session: { store: new KVStore(c.env.SESSIONS, { prefix: 'session:' }) },
@@ -148,7 +148,7 @@ import { auth, claimEquals, requiresAuth } from '@aller/openid-connect/next';
 // lib/auth.js
 const oidc = auth({
   baseURL: 'https://app.example.com',
-  secret: 'supers3cret',
+  secret: 'a-random-secret-of-at-least-32-characters',
   clientID: 'insecure-client-id',
   issuerBaseURL: 'https://op.example.com',
   authRequired: false,
@@ -180,7 +180,7 @@ import { auth, claimEquals, requiresAuth } from '@aller/openid-connect/fetch';
 
 const oidc = auth({
   baseURL: 'https://app.example.com',
-  secret: 'supers3cret',
+  secret: 'a-random-secret-of-at-least-32-characters',
   clientID: 'insecure-client-id',
   issuerBaseURL: 'https://op.example.com',
   authRequired: false,
@@ -201,13 +201,13 @@ Runnable apps for each framework are in [`examples`](./examples), npm workspaces
 
 `auth()` mounts these routes, relative to wherever the router is applied. Override the paths with `routes`, or set `login`, `logout` or `callback` to `false` to skip mounting that route.
 
-| `routes` option      | Default               | Method    | Behaviour                                                                              |
-| -------------------- | --------------------- | --------- | -------------------------------------------------------------------------------------- |
-| `login`              | `/login`              | GET       | Redirects to the issuer, returns to `/` after login                                    |
-| `logout`             | `/logout`             | GET       | Clears the session, also at the issuer with `idpLogout`, and redirects                 |
-| `callback`           | `/callback`           | GET, POST | Completes the login. POST serves `response_mode: 'form_post'`                          |
-| `backchannelLogout`  | `/backchannel-logout` | POST      | Receives issuer logout tokens. Only mounted when `backchannelLogout` is configured     |
-| `postLogoutRedirect` | `''`                  |           | Not a route. The `post_logout_redirect_uri` sent on logout unless `returnTo` is passed |
+| `routes` option      | Default               | Method    | Behaviour                                                                                                  |
+| -------------------- | --------------------- | --------- | ---------------------------------------------------------------------------------------------------------- |
+| `login`              | `/login`              | GET       | Redirects to the issuer, returns to `/` after login                                                        |
+| `logout`             | `/logout`             | GET       | Clears the session, also at the issuer with `idpLogout`, and redirects                                     |
+| `callback`           | `/callback`           | GET, POST | Completes the login. POST serves `response_mode: 'form_post'`                                              |
+| `backchannelLogout`  | `/backchannel-logout` | POST      | Receives issuer logout tokens. Only mounted when `backchannelLogout` is configured                         |
+| `postLogoutRedirect` | `''`                  |           | Not a route. The `post_logout_redirect_uri` sent on logout unless a `returnTo` on the app origin is passed |
 
 ```javascript
 import express from 'express';
@@ -219,7 +219,7 @@ const app = express();
 app.use(
   auth({
     baseURL: 'https://app.example.com',
-    secret: 'supers3cret',
+    secret: 'a-random-secret-of-at-least-32-characters',
     clientID: 'insecure-client-id',
     issuerBaseURL: 'https://op.example.com',
     routes: {
@@ -242,7 +242,7 @@ Returns an `express.Router` that loads the session, attaches `req.oidc` and `res
 
 All options are validated with a schema when `auth()` is called; an invalid or missing option throws a `TypeError` at startup. Defaults are the effective values from that schema. The list mirrors the shape of `params`.
 
-- `secret` **required**: string, `Buffer`, or array of either, at least 8 bytes. Derives the session cookie encryption key and signs transient cookies. With an array the first entry signs and encrypts, all entries verify and decrypt, see [rotating the secret](#rotating-the-secret)
+- `secret` **required**: string, `Buffer`, or array of either, at least 8 characters or bytes. Use at least 32, e.g. from `openssl rand -hex 32`: a shorter first entry logs a debug warning, and 32 will be required in the next major version. Derives the session cookie encryption key and signs transient cookies. With an array the first entry signs and encrypts, all entries verify and decrypt, see [rotating the secret](#rotating-the-secret)
 - `baseURL` **required**: public root URL of the app, e.g. `https://app.example.com/some/path`. When mounted under a path, mount `auth()` under the same path. `'autodetect'` builds it per request from `req.protocol` and `req.host`, so enable `trust proxy` behind a proxy
 - `clientID` **required**: the OIDC client id
 - `issuerBaseURL` **required**: issuer URL without trailing slash. Discovery is fetched from `<issuerBaseURL>/.well-known/openid-configuration`
@@ -270,8 +270,8 @@ All options are validated with a schema when `auth()` is called; an invalid or m
   - `logout`: default `/logout`, `false` skips mounting it
   - `callback`: default `/callback`, `false` skips mounting it
   - `backchannelLogout`: default `/backchannel-logout`, only mounted when `backchannelLogout` is configured
-  - `postLogoutRedirect`: the `post_logout_redirect_uri` sent on logout unless `returnTo` is passed, default `''`
-- `getLoginState`: `(req, options) => object` hook returning the state object encoded into the `state` parameter. The default returns `{ returnTo }`. May be async
+  - `postLogoutRedirect`: the `post_logout_redirect_uri` sent on logout unless a `returnTo` on the origin of `baseURL` is passed, default `''`. A `returnTo` on another origin is ignored. With `'autodetect'` the origin is that of the request
+- `getLoginState`: `(req, options) => object` hook returning the state object encoded into the `state` parameter. The default returns `{ returnTo }`. After login the user is redirected to `returnTo` if it is on the origin of `baseURL`, or of the request with `'autodetect'`, else to `baseURL`, so that a `returnTo` taken from the request cannot send the user to another site. May be async
 - `afterCallback`: `(req, res, session, decodedState) => session` hook run after the id token is validated and before the redirect. Return the session object to store, so token storage, userinfo calls or extra claim validation can happen here. Throw to reject the login: the error is passed to `next()` and the user ends up without a session. A rejected silent login is ignored instead, and an existing session is kept. May be async
 - `session`: the session is stored in an encrypted cookie unless `store` is set
   - `name`: cookie name, also the property on `req` that exposes the session data, default `appSession`. Letters, digits, `_`, `.` and `-` only
@@ -339,6 +339,10 @@ Returns a middleware that verifies an OAuth2 bearer access token against the iss
 - `clockTolerance`: clock skew tolerance in seconds, default `60`
 - `httpTimeout`: timeout in milliseconds for the issuer discovery request, default `5000`, at least `500`
 - `fallthrough`: let requests without a bearer token continue unauthenticated, default `false`. Invalid tokens are still rejected
+- `typ`: required `typ` header, e.g. `'at+jwt'` for [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068) access tokens, so that an id token for the same audience is rejected. Not checked by default, since not every issuer sets it
+- `algorithms`: accepted signing algorithms, e.g. `['RS256']`. By default any algorithm that a key of the issuer JWKS can verify
+
+Tokens without an `exp` claim are rejected. The discovery document must be for `issuerBaseURL`, ignoring a trailing slash, else the request fails with a 503 `ServiceUnavailableError`.
 
 ### `attemptSilentLogin()`
 
@@ -383,7 +387,7 @@ const app = express();
 app.use(
   auth({
     baseURL,
-    secret: 'supers3cret',
+    secret: 'a-random-secret-of-at-least-32-characters',
     clientID: 'insecure-client-id',
     issuerBaseURL: 'https://op.example.com',
     authRequired: false,
@@ -476,7 +480,7 @@ const app = express();
 app.use(
   auth({
     baseURL: 'autodetect',
-    secret: 'supers3cret',
+    secret: 'a-random-secret-of-at-least-32-characters',
     clientID: 'insecure-client-id',
     issuerBaseURL: 'https://op.example.com',
     authRequired: false,
@@ -527,7 +531,7 @@ app.use((err, req, res, next) => {
 
 `secret` accepts an array, so a new secret can be introduced without logging everyone out. The first entry encrypts session cookies and signs transient and session id cookies; every entry is tried when decrypting and verifying.
 
-1. Deploy with the new secret first and the old one after it.
+1. Deploy with the new secret first and the old one after it. This is also how to move from a secret shorter than 32 characters or bytes to a longer one.
 2. Keep the old secret until every cookie it protects has expired. Each request re-encrypts the session cookie with the new secret, so only idle sessions still depend on the old one. Wait `session.rollingDuration` (default 1 day) with rolling sessions, or `session.absoluteDuration` (default 7 days) when `session.rolling` is `false`.
 3. Deploy with only the new secret.
 
@@ -541,7 +545,7 @@ const app = express();
 app.use(
   auth({
     baseURL: 'https://app.example.com',
-    secret: ['n3w-supers3cret', 'supers3cret'],
+    secret: ['a-new-random-secret-of-at-least-32-characters', 'supers3cret'],
     clientID: 'insecure-client-id',
     issuerBaseURL: 'https://op.example.com',
   })

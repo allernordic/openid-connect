@@ -29,7 +29,7 @@ Feature('OpenID client', () => {
     Given('an app is setup with minimal configuration', () => {
       app = createApp(
         auth({
-          secret: 'supers3cret',
+          secret: 'supers3cret-of-at-least-32-characters',
           baseURL: 'http://example.local',
           clientID: 'insecure-client-id',
           issuerBaseURL: issuer,
@@ -74,7 +74,7 @@ Feature('OpenID client', () => {
     Given('an app is setup with minimal configuration', () => {
       app = createApp(
         auth({
-          secret: 'supers3cret',
+          secret: 'supers3cret-of-at-least-32-characters',
           baseURL: 'http://example.local',
           clientID: 'none-client-id',
           clientSecret: 'supers3cret',
@@ -171,7 +171,7 @@ Feature('OpenID client', () => {
     Given('an app is setup with custom client fetch method that adds header', () => {
       app = createApp(
         auth({
-          secret: ['newsupers3cret', 'supers3cret'],
+          secret: ['newsupers3cret-of-at-least-32-characters', 'supers3cret-of-at-least-32-characters'],
           clientID: '__test_client_id__',
           baseURL: 'http://example.local',
           issuerBaseURL: 'https://op.example.com',
@@ -269,7 +269,7 @@ Feature('OpenID client', () => {
     Given('an app is setup with client authentication matching scenario', async () => {
       app = createApp(
         auth({
-          secret: ['supers3cret'],
+          secret: ['supers3cret-of-at-least-32-characters'],
           clientID: '__test_client_id__',
           baseURL: 'http://example.local',
           issuerBaseURL: issuer,
@@ -348,7 +348,7 @@ Feature('OpenID client', () => {
     And('an app is setup with client authentication matching scenario', () => {
       app = createApp(
         auth({
-          secret: ['supers3cret'],
+          secret: ['supers3cret-of-at-least-32-characters'],
           clientID: '__test_client_id__',
           baseURL: 'http://example.local',
           issuerBaseURL: issuer,
@@ -434,7 +434,7 @@ Feature('OpenID client', () => {
     And('an app is setup with client authentication matching scenario', () => {
       app = createApp(
         auth({
-          secret: ['supers3cret'],
+          secret: ['supers3cret-of-at-least-32-characters'],
           clientID: '__test_client_id__',
           baseURL: 'http://example.local',
           issuerBaseURL: 'https://jwtop.example.local',
@@ -806,7 +806,7 @@ Feature('OpenID client', () => {
     And('an app is setup with client authentication matching scenario', async () => {
       app = createApp(
         auth({
-          secret: ['supers3cret'],
+          secret: ['supers3cret-of-at-least-32-characters'],
           clientID: '__test_client_id__',
           baseURL: 'http://example.local',
           issuerBaseURL: issuer,
@@ -844,7 +844,7 @@ Feature('OpenID client', () => {
     Given('an app is setup with enabled IdP logout', () => {
       app = createApp(
         auth({
-          secret: ['supers3cret'],
+          secret: ['supers3cret-of-at-least-32-characters'],
           clientID: '__test_client_id__',
           baseURL: 'http://example.local',
           issuerBaseURL: issuer,
@@ -1064,7 +1064,7 @@ function createAgent(options) {
   return request.agent(
     createApp(
       auth({
-        secret: 'supers3cret',
+        secret: 'supers3cret-of-at-least-32-characters',
         clientID: '__test_client_id__',
         baseURL: 'http://example.local',
         authRequired: false,

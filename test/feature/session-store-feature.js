@@ -330,7 +330,7 @@ Feature('custom session store', () => {
 function createStoreApp(store, session) {
   return createApp(
     auth({
-      secret: '__test_session_secret__',
+      secret: '__test_session_secret_of_32_characters__',
       clientID: '__test_client_id__',
       baseURL: 'http://example.local',
       issuerBaseURL: 'https://op.example.com',
@@ -351,7 +351,7 @@ function createSlowApp({ changeSession } = {}) {
   const events = new EventEmitter();
 
   const router = auth({
-    secret: '__test_session_secret__',
+    secret: '__test_session_secret_of_32_characters__',
     clientID: '__test_client_id__',
     baseURL: 'http://example.local',
     issuerBaseURL: 'https://op.example.com',

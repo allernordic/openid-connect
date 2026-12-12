@@ -15,7 +15,7 @@ const defaultConfig = {
   clientSecret: '__test_client_secret__',
   issuerBaseURL: 'https://op.example.com',
   baseURL: 'http://example.org',
-  secret: '__test_secret__',
+  secret: '__test_secret_of_at_least_32_characters__',
   errorOnRequiredAuth: true,
 };
 
@@ -72,7 +72,7 @@ describe('appSession', () => {
       appSession(
         getConfig({
           ...defaultConfig,
-          secret: 'another secret',
+          secret: 'another secret of at least 32 characters',
         })
       )
     );

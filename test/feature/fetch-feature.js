@@ -9,7 +9,7 @@ import { CustomStore } from '../helpers/custom-store.js';
 import { setupDiscovery } from '../helpers/openid-helper.js';
 
 const baseConfig = {
-  secret: '__test_session_secret__',
+  secret: '__test_session_secret_of_32_characters__',
   clientID: '__test_client_id__',
   clientSecret: '__test_client_secret__',
   baseURL: 'http://example.local',
@@ -128,6 +128,50 @@ const pathGuards = { guard: (request) => (new URL(request.url).pathname === '/ad
         expect((await browser.get('/')).status).to.equal(200);
       });
     });
+
+    Scenario('redirect targets stay on the origin of an app with an autodetected base url', () => {
+      /** @type {Browser} */
+      let browser;
+      Given('an app with an autodetected base url that passes returnTo from the query', () => {
+        browser = new Browser(createApp({ session: { store }, authRequired: false, baseURL: 'autodetect' }), 'https://app.example.com');
+      });
+
+      /** @type {Response} */
+      let response;
+      When('user logs in to return to a page of the app', async () => {
+        const loginResponse = await browser.get(`/goto?${new URLSearchParams({ to: 'https://app.example.com/account' })}`);
+        response = await completeLogin(browser, loginResponse, 'user-1');
+      });
+
+      Then('user returns to the page', () => {
+        expect(response.headers.get('location')).to.equal('https://app.example.com/account');
+      });
+
+      When('user logs out to return to a page of the app', async () => {
+        response = await browser.get(`/leave?${new URLSearchParams({ to: '/goodbye' })}`);
+      });
+
+      Then('user is redirected to the page', () => {
+        expect(response.headers.get('location')).to.equal('https://app.example.com/goodbye');
+      });
+
+      When('user logs in to return to another site', async () => {
+        const loginResponse = await browser.get(`/goto?${new URLSearchParams({ to: 'https://evil.example.com/' })}`);
+        response = await completeLogin(browser, loginResponse, 'user-1');
+      });
+
+      Then('user is redirected to the base url of the request instead', () => {
+        expect(response.headers.get('location')).to.equal('https://app.example.com/');
+      });
+
+      When('user logs out to return to another site', async () => {
+        response = await browser.get(`/leave?${new URLSearchParams({ to: '//evil.example.com/' })}`);
+      });
+
+      Then('user is redirected to the base url of the request as well', () => {
+        expect(response.headers.get('location')).to.equal('https://app.example.com/');
+      });
+    });
   });
 });
 
@@ -188,7 +232,9 @@ Feature('Fetch API handler errors', () => {
  */
 function createApp(config, options) {
   const handler = auth({ ...baseConfig, ...config }).handler((request, { oidc }) => {
-    const { pathname } = new URL(request.url);
+    const { pathname, searchParams } = new URL(request.url);
+    if (pathname === '/goto') return oidc.login({ returnTo: searchParams.get('to') });
+    if (pathname === '/leave') return oidc.logout({ returnTo: searchParams.get('to') });
     if (pathname === '/session') return Response.json(oidc.session?.getSessionData() ?? null);
     if (pathname === '/admin') return new Response('admin');
     return Response.json(oidc.user ?? null);

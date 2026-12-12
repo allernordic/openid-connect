@@ -13,7 +13,7 @@ const defaultConfig = {
   clientID: '__test_client_id__',
   baseURL: 'http://example.org',
   issuerBaseURL: 'https://op.example.com',
-  secret: '__test_session_secret__',
+  secret: '__test_session_secret_of_32_characters__',
   authRequired: false,
 };
 
@@ -91,7 +91,7 @@ describe('logout route', () => {
       },
     });
     const server = createApp(router);
-    router.get('/logout', (_req, res) => res.oidc.logout({ returnTo: 'http://www.another-example.org/logout' }));
+    router.get('/logout', (_req, res) => res.oidc.logout({ returnTo: 'http://example.org/logged-out' }));
 
     const agent = request.agent(server);
     await login(agent);
@@ -99,8 +99,48 @@ describe('logout route', () => {
     expect(loggedOutSession.id_token).to.not.be.ok;
     expect(response.statusCode, response.text).to.equal(302);
     expect(response.headers, 'should redirect to params.returnTo').to.deep.include({
-      location: 'http://www.another-example.org/logout',
+      location: 'http://example.org/logged-out',
     });
+  });
+
+  it('should redirect to postLogoutRedirect when the specified returnTo is on another origin', async () => {
+    const router = auth({
+      ...defaultConfig,
+      routes: {
+        logout: false,
+        postLogoutRedirect: '/after-logout-in-auth-config',
+      },
+    });
+    const server = createApp(router);
+    router.get('/logout', (_req, res) => res.oidc.logout({ returnTo: 'http://www.another-example.org/logout' }));
+
+    const agent = request.agent(server);
+    await login(agent);
+    const { response, session: loggedOutSession } = await logout(agent);
+    expect(loggedOutSession.id_token).to.not.be.ok;
+    expect(response.statusCode, response.text).to.equal(302);
+    expect(response.headers, 'should not redirect to params.returnTo').to.deep.include({
+      location: 'http://example.org/after-logout-in-auth-config',
+    });
+  });
+
+  it('should redirect to a relative returnTo on the request origin with an autodetected baseURL', async () => {
+    const router = auth({
+      ...defaultConfig,
+      baseURL: 'autodetect',
+      session: { cookie: { secure: false } },
+      routes: { logout: false },
+    });
+    const server = createApp(router);
+    router.get('/logout', (req, res) => res.oidc.logout({ returnTo: /** @type {string} */ (req.query.to) }));
+
+    const response = await request(server).get('/logout').query({ to: '/logged-out' });
+    expect(response.statusCode, response.text).to.equal(302);
+    expect(response.headers.location).to.match(/^http:\/\/127\.0\.0\.1:\d+\/logged-out$/);
+
+    const refused = await request(server).get('/logout').query({ to: 'https://www.another-example.org/' });
+    expect(refused.statusCode, refused.text).to.equal(302);
+    expect(refused.headers.location).to.match(/^http:\/\/127\.0\.0\.1:\d+\/$/);
   });
 
   it('should logout when scoped to a sub path', async () => {

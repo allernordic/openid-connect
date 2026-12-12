@@ -18,17 +18,25 @@ const TOKEN_KEY_ERRORS = ['ERR_JWKS_NO_MATCHING_KEY', 'ERR_JWKS_MULTIPLE_MATCHIN
  * The verified token is exposed as `req.bearerAuth = { payload, protectedHeader, token }`, and the
  * `requiresAuth` family can be chained after this middleware to authorize on its claims. A missing or
  * invalid token is rejected with an `UnauthorizedError` (401) whose `headers` carry the `WWW-Authenticate`
- * challenge to apply to the response. If the issuer is unavailable, so that the token cannot be verified, the
- * request fails with a `ServiceUnavailableError` (503). With `fallthrough: true` a request without a token continues unauthenticated.
+ * challenge to apply to the response. A token without an `exp` claim is invalid. If the issuer is unavailable, so that the
+ * token cannot be verified, the request fails with a `ServiceUnavailableError` (503). With `fallthrough: true` a request
+ * without a token continues unauthenticated.
  *
  * @param {import('types').BearerAuthParams} params
  * @returns {import('express').RequestHandler}
  */
 export function requiresBearerAuth(params) {
-  const { issuerBaseURL, audience, clockTolerance = 60, httpTimeout = 5000, fallthrough = false } = params || {};
+  const { issuerBaseURL, audience, clockTolerance = 60, httpTimeout = 5000, fallthrough = false, typ, algorithms } = params || {};
   if (!issuerBaseURL) throw new TypeError('"issuerBaseURL" is required');
   if (!audience) throw new TypeError('"audience" is required');
   if (!Number.isInteger(httpTimeout) || httpTimeout < 500) throw new TypeError('"httpTimeout" must be an integer of at least 500');
+  if (typ !== undefined && (typeof typ !== 'string' || !typ)) throw new TypeError('"typ" must be a non-empty string');
+  if (
+    algorithms !== undefined &&
+    (!Array.isArray(algorithms) || !algorithms.length || !algorithms.every((alg) => typeof alg === 'string' && alg))
+  ) {
+    throw new TypeError('"algorithms" must be a non-empty array of algorithm names');
+  }
 
   // the base must end with a slash, or relative resolution drops its last path segment
   const discoveryUrl = new URL('.well-known/openid-configuration', issuerBaseURL.endsWith('/') ? issuerBaseURL : `${issuerBaseURL}/`);
@@ -49,12 +57,19 @@ export function requiresBearerAuth(params) {
     const token = match[1];
 
     try {
-      verifier = verifier || discoverIssuer(discoveryUrl, httpTimeout);
+      verifier = verifier || discoverIssuer(discoveryUrl, issuerBaseURL, httpTimeout);
       const { issuer, jwks } = await verifier.catch((err) => {
         verifier = undefined;
         throw new ServiceUnavailableError('Issuer is unavailable.', { cause: err });
       });
-      const { payload, protectedHeader } = await jwtVerify(token, jwks, { issuer, audience, clockTolerance });
+      const { payload, protectedHeader } = await jwtVerify(token, jwks, {
+        issuer,
+        audience,
+        clockTolerance,
+        requiredClaims: ['exp'],
+        typ,
+        algorithms,
+      });
       req.bearerAuth = { payload, protectedHeader, token };
     } catch (/** @type {any} */ err) {
       if (err instanceof ServiceUnavailableError) {
@@ -69,11 +84,12 @@ export function requiresBearerAuth(params) {
 }
 
 /**
- * Resolve the issuer identifier and JWKS from the OIDC discovery document
+ * Resolve the issuer identifier and JWKS from the OIDC discovery document. Rejects if the document is for another issuer
  * @param {URL} discoveryUrl
+ * @param {string} issuerBaseURL the configured issuer
  * @param {number} timeout milliseconds
  */
-async function discoverIssuer(discoveryUrl, timeout) {
+async function discoverIssuer(discoveryUrl, issuerBaseURL, timeout) {
   const response = await fetch(discoveryUrl, { signal: AbortSignal.timeout(timeout) });
   if (!response.ok) {
     throw new Error(`Discovery request to ${discoveryUrl} failed with status ${response.status}`);
@@ -81,6 +97,9 @@ async function discoverIssuer(discoveryUrl, timeout) {
   const metadata = /** @type {{issuer?: string, jwks_uri?: string}} */ (await response.json());
   if (!metadata.issuer || !metadata.jwks_uri) {
     throw new Error('No issuer or JWKS URI found in issuer metadata');
+  }
+  if (withoutTrailingSlash(metadata.issuer) !== withoutTrailingSlash(issuerBaseURL)) {
+    throw new Error(`Discovery document is for issuer ${metadata.issuer}, expected ${issuerBaseURL}`);
   }
 
   const remoteJWKSet = getRemoteJWKSet(metadata.jwks_uri);
@@ -96,4 +115,11 @@ async function discoverIssuer(discoveryUrl, timeout) {
       }
     },
   };
+}
+
+/**
+ * @param {string} url
+ */
+function withoutTrailingSlash(url) {
+  return url.replace(/\/+$/, '');
 }

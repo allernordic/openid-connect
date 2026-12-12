@@ -11,7 +11,7 @@ import wellKnown from './fixture/well-known.json' with { type: 'json' };
 describe('client initialization', () => {
   describe('default case', () => {
     const config = getConfig({
-      secret: '__test_session_secret__',
+      secret: '__test_session_secret_of_32_characters__',
       clientID: '__test_client_id__',
       clientSecret: '__test_client_secret__',
       issuerBaseURL: 'https://op.example.com',
@@ -36,7 +36,7 @@ describe('client initialization', () => {
 
   describe('idTokenSigningAlg configuration is not overridden by discovery server', () => {
     const config = getConfig({
-      secret: '__test_session_secret__',
+      secret: '__test_session_secret_of_32_characters__',
       clientID: '__test_client_id__',
       clientSecret: '__test_client_secret__',
       issuerBaseURL: 'https://op.aller.local',
@@ -62,7 +62,7 @@ describe('client initialization', () => {
 
     it('should accept httpUserAgent configuration', async () => {
       const config = getConfig({
-        secret: '__test_session_secret__',
+        secret: '__test_session_secret_of_32_characters__',
         clientID: '__test_client_id__',
         clientSecret: '__test_client_secret__',
         issuerBaseURL: 'https://op.example.com',
@@ -82,7 +82,7 @@ describe('client initialization', () => {
 
     it('should fail if configured with PAR and issuer has no PAR endpoint', async () => {
       const config = getConfig({
-        secret: '__test_session_secret__',
+        secret: '__test_session_secret_of_32_characters__',
         clientID: '__test_client_id__',
         clientSecret: '__test_client_secret__',
         issuerBaseURL: 'https://op.aller.local',
@@ -109,7 +109,7 @@ describe('client initialization', () => {
 
     it('should succeed if configured with PAR and issuer has PAR endpoint', async () => {
       const config = getConfig({
-        secret: '__test_session_secret__',
+        secret: '__test_session_secret_of_32_characters__',
         clientID: '__test_client_id__',
         clientSecret: '__test_client_secret__',
         issuerBaseURL: 'https://op.aller.local',
@@ -135,7 +135,7 @@ describe('client initialization', () => {
 
     it('should accept clientAssertionSigningKey configuration', async () => {
       const config = getConfig({
-        secret: '__test_session_secret__',
+        secret: '__test_session_secret_of_32_characters__',
         clientID: '__test_client_id__',
         issuerBaseURL: 'https://op.example.com',
         baseURL: 'https://example.org',
@@ -159,7 +159,7 @@ describe('client initialization', () => {
 
     it('should create client successfully', async () => {
       const config = getConfig({
-        secret: '__test_session_secret__',
+        secret: '__test_session_secret_of_32_characters__',
         clientID: '__test_cache_client_id__',
         clientSecret: '__test_client_secret__',
         issuerBaseURL: 'https://op.example.com',
@@ -173,7 +173,7 @@ describe('client initialization', () => {
 
     it('should handle different configurations', async () => {
       const config1 = getConfig({
-        secret: '__test_session_secret__',
+        secret: '__test_session_secret_of_32_characters__',
         clientID: '__test_client_1__',
         clientSecret: '__test_client_secret__',
         issuerBaseURL: 'https://op.example.com',
@@ -181,7 +181,7 @@ describe('client initialization', () => {
       });
 
       const config2 = getConfig({
-        secret: '__test_session_secret__',
+        secret: '__test_session_secret_of_32_characters__',
         clientID: '__test_client_2__',
         clientSecret: '__test_client_secret__',
         issuerBaseURL: 'https://op.example.com',
@@ -199,7 +199,7 @@ describe('client initialization', () => {
       mock.timers.enable({ apis: ['Date'], now: Date.now() });
       const issuerBaseURL = 'https://flaky.example.com';
       const config = getConfig({
-        secret: '__test_session_secret__',
+        secret: '__test_session_secret_of_32_characters__',
         clientID: '__test_client_id__',
         issuerBaseURL,
         baseURL: 'https://example.org',
@@ -232,7 +232,7 @@ describe('client initialization', () => {
     it('should recover when concurrent first discoveries fail', async () => {
       const issuerBaseURL = 'https://down.example.com';
       const config = getConfig({
-        secret: '__test_session_secret__',
+        secret: '__test_session_secret_of_32_characters__',
         clientID: '__test_client_id__',
         issuerBaseURL,
         baseURL: 'https://example.org',
@@ -250,7 +250,7 @@ describe('client initialization', () => {
 
     it('should accept discoveryCacheMaxAge configuration', async () => {
       const config = getConfig({
-        secret: '__test_session_secret__',
+        secret: '__test_session_secret_of_32_characters__',
         clientID: '__test_cache_client_id__',
         clientSecret: '__test_client_secret__',
         issuerBaseURL: 'https://op.example.com',
@@ -267,7 +267,7 @@ describe('client initialization', () => {
       try {
         const [config1, config2] = ['__test_client_1__', '__test_client_2__'].map((clientID) =>
           getConfig({
-            secret: '__test_session_secret__',
+            secret: '__test_session_secret_of_32_characters__',
             clientID,
             clientSecret: '__test_client_secret__',
             issuerBaseURL: 'https://op.example.com',
