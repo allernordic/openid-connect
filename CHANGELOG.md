@@ -11,6 +11,7 @@
 - Hono support as `@aller/openid-connect/hono`: `auth()`, the `requiresAuth` family and `attemptSilentLogin()` as Hono middleware, with the auth context as `c.var.oidc`. Hooks receive the Fetch API `Request`
 - Next.js App Router support as `@aller/openid-connect/next`: `proxy()` for `proxy.js`, `withAuth()` for Route Handlers and `getContext()` for Server Components, with guards from `requiresAuth()` and the claim checks
 - Cloudflare Workers support for the Hono adapter, with the `nodejs_compat` compatibility flag
+- a framework free Fetch API handler as `@aller/openid-connect/fetch`: `auth().handler(app, { guard, onError })` answers a `Request` with a `Response`, for `Bun.serve()`, `Deno.serve()` or Node.js `http`
 - `KVStore` as `@aller/openid-connect/kv`, a session and Back-Channel Logout store on Cloudflare Workers KV
 - `express` is an optional peer dependency, as are `hono` and `next`
 

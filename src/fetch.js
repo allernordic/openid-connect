@@ -2,6 +2,7 @@ import { getConfig } from './config.js';
 import { RequestContext, ResponseContext } from './context.js';
 import { CustomCookieStore, DefaultCookieStore } from './cookie-store.js';
 import { Debug } from './debug.js';
+import { checkAccess, LOGIN } from './guards.js';
 import { FetchResponseState, fetchExchange } from './http/fetch.js';
 import { endLoggedOutSession, enforceLeadingSlash, loadSession, redact } from './lifecycle.js';
 import { TransientCookieHandler } from './transientHandler.js';
@@ -180,6 +181,49 @@ export class FetchContext extends RequestContext {
   async silentLogin(options) {
     return await this.#response.silentLogin(options);
   }
+}
+
+/**
+ * Enforce a guard on a request. Resolves to the login response when the request is sent to login, rejects when it is refused
+ * @param {import('types').Guard} guard
+ * @param {Request} request
+ * @param {FetchContext} [oidc] absent when the auth middleware did not run
+ * @returns {Promise<Response | undefined>}
+ */
+export async function enforce(guard, request, oidc) {
+  const login = oidc && { errorOnRequiredAuth: oidc.errorOnRequiredAuth, acceptsHtml: () => oidc.acceptsHtml() };
+  const outcome = checkAccess(guard, /** @type {import('types').OidcRequest} */ (request), login);
+  if (outcome === LOGIN) return await oidc.login();
+  if (outcome) throw outcome;
+}
+
+/**
+ * Answer an error with `options.onError`, or as JSON if it has a `statusCode`. Rejects with other errors
+ * @param {any} err
+ * @param {Request} request
+ * @param {{onError?: (err: any, request: Request) => Response | Promise<Response>}} [options]
+ * @returns {Promise<Response>}
+ */
+export async function answerError(err, request, options) {
+  if (options?.onError) return await options.onError(err, request);
+  if (!err?.statusCode) throw err;
+  return Response.json({ error: err.error, message: err.message }, { status: err.statusCode, headers: err.headers });
+}
+
+/**
+ * Add `Set-Cookie` headers to a response, and resolve a relative redirect against the request URL, which Next.js
+ * requires from its proxy
+ * @param {Response} response
+ * @param {string[]} cookies `Set-Cookie` header values
+ * @param {Request} request
+ */
+export function finish(response, cookies, request) {
+  const location = response.headers.get('location');
+  if (!cookies.length && !location) return response;
+  const result = new Response(response.body, response);
+  for (const cookie of cookies) result.headers.append('set-cookie', cookie);
+  if (location) result.headers.set('location', new URL(location, request.url).toString());
+  return result;
 }
 
 /**

@@ -1,6 +1,6 @@
 # @aller/openid-connect
 
-Express, Hono and Next.js middleware for apps using OpenID connect.
+Express, Hono and Next.js middleware, and a Fetch API handler, for apps using OpenID connect.
 
 [![Build](https://github.com/allernordic/openid-connect/actions/workflows/build.yaml/badge.svg)](https://github.com/allernordic/openid-connect/actions/workflows/build.yaml)
 [![Build Windows](https://github.com/allernordic/openid-connect/actions/workflows/build-windows.yaml/badge.svg)](https://github.com/allernordic/openid-connect/actions/workflows/build-windows.yaml)
@@ -13,6 +13,7 @@ Inspired and borrowed from [express-openid-connect](https://www.npmjs.com/packag
 - [Hono](#hono)
   - [Workers KV session store](#workers-kv-session-store)
 - [Next.js](#nextjs)
+- [Fetch API handler](#fetch-api-handler)
 - [Default routes](#default-routes)
 - [API](#api)
   - [`auth(params)`](#authparams)
@@ -170,7 +171,31 @@ export const GET = oidc.withAuth((request, { oidc: context }) => Response.json(c
 - Hooks receive the Fetch API `Request`, as with Hono.
 - A `proxy.js` that runs for every page is required: it renews the session and ends sessions logged out by Back-Channel Logout.
 
-Runnable apps for each framework are in [`examples`](./examples), npm workspaces of this package: run `npm install` at the root, copy `examples/.env.example` to `examples/.env`, and `npm start -w examples/hono` or `npm start -w examples/express`. The Next.js app is built first: `npm run build -w examples/next && npm start -w examples/next`. The Cloudflare Workers app runs locally with `npm run dev -w examples/cloudflare`.
+## Fetch API handler
+
+`@aller/openid-connect/fetch` needs no framework: `oidc.handler(app, options)` returns a function that answers a Fetch API `Request` with a `Response`, for `Bun.serve()`, `Deno.serve()`, or Node.js `http` with a conversion as in [`examples/node`](./examples/node). It answers the login, logout and callback routes, enforces `options.guard`, else `authRequired`, and passes other requests to `app` with the auth context as `oidc`. Changes to the session are saved. `guard` is a guard from `requiresAuth()` or a claim check, or a function choosing one for the request.
+
+```javascript
+import { auth, claimEquals, requiresAuth } from '@aller/openid-connect/fetch';
+
+const oidc = auth({
+  baseURL: 'https://app.example.com',
+  secret: 'supers3cret',
+  clientID: 'insecure-client-id',
+  issuerBaseURL: 'https://op.example.com',
+  authRequired: false,
+});
+
+const guards = { '/profile': requiresAuth(), '/admin': claimEquals('role', 'admin') };
+
+export const handle = oidc.handler((request, { oidc: context }) => Response.json(context.user ?? null), {
+  guard: (request) => guards[new URL(request.url).pathname],
+});
+```
+
+Errors are answered as with Next.js: by `onError(err, request)` if given, else as JSON with their `statusCode`; errors without one reject.
+
+Runnable apps for each framework are in [`examples`](./examples), npm workspaces of this package: run `npm install` at the root, copy `examples/.env.example` to `examples/.env`, and `npm start -w examples/hono`, `npm start -w examples/express` or `npm start -w examples/node`. The Next.js app is built first: `npm run build -w examples/next && npm start -w examples/next`. The Cloudflare Workers app runs locally with `npm run dev -w examples/cloudflare`.
 
 ## Default routes
 

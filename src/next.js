@@ -1,8 +1,10 @@
 import { parseCookie, parseSetCookie, stringifyCookie } from 'cookie';
 
-import { FetchAuth } from './fetch.js';
-import { checkAccess, claimCheckGuard, claimEqualsGuard, claimIncludesGuard, LOGIN, requiresAuthGuard } from './guards.js';
+import { answerError, enforce, FetchAuth, finish } from './fetch.js';
+import { requiresAuthGuard } from './guards.js';
 import { continueWith } from './http/next.js';
+
+export { claimCheck, claimEquals, claimIncludes, claimIncludesAny, requiresAuth } from './fetch-api.js';
 
 export { ForbiddenError, OpenIDConnectBadRequest, OpenIDConnectError, ServiceUnavailableError, UnauthorizedError } from './errors.js';
 export { FetchContext } from './fetch.js';
@@ -23,61 +25,6 @@ export { Store } from './store.js';
  */
 export function auth(params) {
   return new NextOidc(params);
-}
-
-/**
- * Require an authenticated end-user. Anonymous requests are sent to login, or rejected with an `UnauthorizedError` (401)
- * @param {((req: OidcRequest) => boolean) | import('types').RequiresAuthOptions} [requiresLoginCheck] custom check returning `true` when login is required, or options
- * @param {import('types').RequiresAuthOptions} [options]
- * @returns {Guard}
- */
-export function requiresAuth(requiresLoginCheck, options) {
-  return requiresAuthGuard(requiresLoginCheck, options);
-}
-
-/**
- * Require a claim of the authenticated identity to equal a value, else reject with a `ForbiddenError` (403)
- * @param {string} claim
- * @param {string|number|boolean|null} expected
- * @param {import('types').RequiresAuthOptions} [options]
- * @returns {Guard}
- */
-export function claimEquals(claim, expected, options) {
-  return claimEqualsGuard(claim, expected, options);
-}
-
-/**
- * Require a claim of the authenticated identity, an array or a space separated string,
- * to include every value. Pass options as the last argument.
- * @param {string} claim
- * @param  {...(string|number|boolean|null|import('types').RequiresAuthOptions)} args
- * @returns {Guard}
- */
-export function claimIncludes(claim, ...args) {
-  return claimIncludesGuard('every', claim, args);
-}
-
-/**
- * Require a claim of the authenticated identity, an array or a space separated string,
- * to include at least one value. Pass options as the last argument.
- * @param {string} claim
- * @param  {...(string|number|boolean|null|import('types').RequiresAuthOptions)} args
- * @returns {Guard}
- */
-export function claimIncludesAny(claim, ...args) {
-  return claimIncludesGuard('some', claim, args);
-}
-
-/**
- * Authorize an authenticated request with a custom check. Return a truthy value to allow
- * the request, a falsy value to reject it with a `ForbiddenError`, or an `Error` to reject it with that error.
- * The check must be synchronous, a returned promise rejects the request with a `TypeError`.
- * @param {(req: OidcRequest, claims: import('types').IdTokenClaims) => unknown} func
- * @param {import('types').RequiresAuthOptions} [options]
- * @returns {Guard}
- */
-export function claimCheck(func, options) {
-  return claimCheckGuard(func, options);
 }
 
 export class NextOidc {
@@ -161,49 +108,6 @@ export class NextOidc {
     const origin = baseURL === 'autodetect' ? `http://${headers.get('host')}` : baseURL;
     return this.#core.load(new Request(origin, { headers }));
   }
-}
-
-/**
- * Enforce a guard on a request. Resolves to the login response when the request is sent to login, rejects when it is refused
- * @param {Guard} guard
- * @param {Request} request
- * @param {import('./fetch.js').FetchContext} oidc
- * @returns {Promise<Response | undefined>}
- */
-async function enforce(guard, request, oidc) {
-  const login = { errorOnRequiredAuth: oidc.errorOnRequiredAuth, acceptsHtml: () => oidc.acceptsHtml() };
-  const outcome = checkAccess(guard, /** @type {OidcRequest} */ (request), login);
-  if (outcome === LOGIN) return await oidc.login();
-  if (outcome) throw outcome;
-}
-
-/**
- * Answer an error with `options.onError`, or as JSON if it has a `statusCode`. Rejects with other errors
- * @param {any} err
- * @param {Request} request
- * @param {NextHandlerOptions} [options]
- * @returns {Promise<Response>}
- */
-async function answerError(err, request, options) {
-  if (options?.onError) return await options.onError(err, request);
-  if (!err?.statusCode) throw err;
-  return Response.json({ error: err.error, message: err.message }, { status: err.statusCode, headers: err.headers });
-}
-
-/**
- * Add `Set-Cookie` headers to a response, and resolve a relative redirect against the request URL since Next.js
- * rejects a relative `Location` from the proxy
- * @param {Response} response
- * @param {string[]} cookies `Set-Cookie` header values
- * @param {Request} request
- */
-function finish(response, cookies, request) {
-  const location = response.headers.get('location');
-  if (!cookies.length && !location) return response;
-  const result = new Response(response.body, response);
-  for (const cookie of cookies) result.headers.append('set-cookie', cookie);
-  if (location) result.headers.set('location', new URL(location, request.url).toString());
-  return result;
 }
 
 /**

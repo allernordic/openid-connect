@@ -1258,3 +1258,19 @@ interface KVNamespaceLike {
   put(key: string, value: string, options?: { expiration?: number; expirationTtl?: number }): Promise<void>;
   delete(key: string): Promise<void>;
 }
+
+/**
+ * Options of the Fetch API `handler()`
+ */
+interface FetchHandlerOptions {
+  /**
+   * Access requirement, from `requiresAuth()` or a claim check, or a function choosing one for the request, e.g. by path.
+   * Without one for a request {@link ConfigParams.authRequired} applies
+   */
+  guard?: Guard | ((request: globalThis.Request) => Guard | undefined);
+  /**
+   * Answer an error, e.g. a failed callback or a refused guard. By default errors with a `statusCode` are answered
+   * with it as JSON and other errors are thrown
+   */
+  onError?: (err: any, request: globalThis.Request) => globalThis.Response | Promise<globalThis.Response>;
+}

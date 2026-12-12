@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-`@aller/openid-connect` — Express, Hono and Next.js middleware providing OpenID Connect auth. Inspired by `express-openid-connect`, rebuilt on top of the current `openid-client` (v6) and `jose` (v6). Published as ESM only, entry points `src/index.js` (Express), `src/hono.js` (`@aller/openid-connect/hono`) and `src/next.js` (`@aller/openid-connect/next`), with generated `.d.ts` from JSDoc; `express`, `hono` and `next` are optional peers.
+`@aller/openid-connect` — Express, Hono and Next.js middleware, and a framework free Fetch API handler, providing OpenID Connect auth. Inspired by `express-openid-connect`, rebuilt on top of the current `openid-client` (v6) and `jose` (v6). Published as ESM only, entry points `src/index.js` (Express), `src/fetch-api.js` (`@aller/openid-connect/fetch`), `src/hono.js` (`@aller/openid-connect/hono`), `src/next.js` (`@aller/openid-connect/next`) and `src/kv-store.js` (`@aller/openid-connect/kv`), with generated `.d.ts` from JSDoc; `express`, `hono` and `next` are optional peers.
 
 Node >= 22 required (`.nvmrc` pins 22). Type: `module`.
 
@@ -35,6 +35,10 @@ The OIDC handling never touches a framework directly. `ResponseContext`, `Reques
 ### Cloudflare Workers
 
 The Hono adapter runs on Workers with the `nodejs_compat` flag, which provides the `node:crypto` (`hkdfSync`, `timingSafeEqual`, `randomBytes`), `node:assert`, `node:util` and `Buffer` that the core uses; `jose` and `openid-client` are Web API based. Workers bundlers resolve the `browser` field, so dependencies load their browser builds: Joi's lacks `Joi.binary()`, which is why `src/config.js` validates byte secrets with its own `binary` extension. Keep `on-headers` and other Node-only modules out of the Fetch path (`src/fetch.js`, `src/hono.js`, `src/next.js` and what they import). `examples/cloudflare` is verified by bundling with `wrangler deploy --dry-run --outdir <dir>`. `KVStore` (`src/kv-store.js`, `@aller/openid-connect/kv`) adapts a KV namespace binding to the store interface (`get` returns `null` when missing, `set` stores JSON with `expiration` from `payload.cookie.expires`, raised to KV's minimum of 60 seconds ahead, `destroy`); `test/feature/kv-store-feature.js` uses a fake KV that enforces those rules.
+
+### Fetch API handler (`src/fetch-api.js`)
+
+`auth(params).handler(app, { guard, onError })` returns `(request) => Promise<Response>`: load (a store failure goes to `answerError`) → route → guard (a `Guard`, or a function of the request returning one; else `authRequired`) → silent login → `app(request, { oidc })` → commit. It also defines the guard factories that return plain `Guard` objects, which `src/next.js` re-exports. The helpers shared by the Fetch adapters live in `src/fetch.js`: `enforce` (guard → login response or thrown error), `answerError` (`onError`, else JSON for errors with a `statusCode`, else rethrow) and `finish` (append `Set-Cookie`, make `Location` absolute). `examples/node` runs it on `node:http` with a small `IncomingMessage`/`ServerResponse` ⇄ `Request`/`Response` conversion.
 
 ### Next.js (`src/next.js`)
 

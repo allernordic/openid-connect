@@ -1,0 +1,238 @@
+import { randomUUID } from 'node:crypto';
+
+import { auth, claimEquals, requiresAuth } from '@aller/openid-connect/fetch';
+import nock from 'nock';
+
+import { makeIdToken } from '../fixture/cert.js';
+import { Browser } from '../helpers/browser.js';
+import { CustomStore } from '../helpers/custom-store.js';
+import { setupDiscovery } from '../helpers/openid-helper.js';
+
+const baseConfig = {
+  secret: '__test_session_secret__',
+  clientID: '__test_client_id__',
+  clientSecret: '__test_client_secret__',
+  baseURL: 'http://example.local',
+  issuerBaseURL: 'https://op.example.com',
+};
+
+const admin = claimEquals('role', 'admin');
+
+/** @type {import('@aller/openid-connect/fetch').FetchHandlerOptions} */
+const pathGuards = { guard: (request) => (new URL(request.url).pathname === '/admin' ? admin : undefined) };
+
+[undefined, new CustomStore()].forEach((store) => {
+  Feature(`Fetch API handler with ${store ? 'custom' : 'cookie'} session store`, () => {
+    beforeEachScenario(() => {
+      nock.cleanAll();
+      setupDiscovery();
+    });
+
+    after(() => {
+      nock.cleanAll();
+    });
+
+    Scenario('user logs in to a protected app', () => {
+      /** @type {Browser} */
+      let browser;
+      Given('an app that requires authentication', () => {
+        browser = new Browser(createApp({ session: { store } }));
+      });
+
+      /** @type {Response} */
+      let response;
+      When('user opens a page', async () => {
+        response = await browser.get('/');
+      });
+
+      Then('user is sent to the issuer', () => {
+        expect(response.status).to.equal(302);
+        expect(response.headers.get('location')).to.match(/^https:\/\/op\.example\.com\/authorize\?/);
+      });
+
+      When('the issuer calls back', async () => {
+        response = await completeLogin(browser, response, 'user-1');
+      });
+
+      Then('user returns to the page', () => {
+        expect(response.headers.get('location')).to.equal('http://example.local/');
+      });
+
+      When('user opens the page again', async () => {
+        response = await browser.get('/');
+      });
+
+      Then('the app gets the user', async () => {
+        expect(await json(response)).to.include({ sub: 'user-1' });
+      });
+
+      When('user logs out', async () => {
+        response = await browser.get('/logout');
+      });
+
+      Then('user is redirected to the base url', () => {
+        expect(response.headers.get('location')).to.equal('http://example.local/');
+      });
+
+      And('the next page sends user to the issuer again', async () => {
+        expect((await browser.get('/')).status).to.equal(302);
+      });
+    });
+
+    Scenario('routes are guarded by path', () => {
+      /** @type {Browser} */
+      let browser;
+      Given('a logged in reader of an app with an admin page', async () => {
+        browser = new Browser(createApp({ session: { store }, authRequired: false }, pathGuards));
+        await login(browser, 'user-1', { role: 'reader' });
+      });
+
+      Then('the open page answers', async () => {
+        expect((await browser.get('/')).status).to.equal(200);
+      });
+
+      And('the admin page is forbidden', async () => {
+        const response = await browser.get('/admin');
+        expect(response.status).to.equal(403);
+        expect(await json(response)).to.deep.equal({ message: 'Insufficient claim "role"' });
+      });
+    });
+
+    Scenario('API client requests a guarded route', () => {
+      /** @type {Response} */
+      let response;
+      When('an anonymous client that does not accept HTML requests the profile', async () => {
+        const browser = new Browser(createApp({ session: { store }, authRequired: false }, { guard: requiresAuth() }));
+        response = await browser.get('/profile', { accept: 'application/json' });
+      });
+
+      Then('the request is unauthorized', async () => {
+        expect(response.status).to.equal(401);
+        expect(await json(response)).to.deep.equal({ message: 'Authentication is required for this route.' });
+      });
+    });
+
+    Scenario('silent login is attempted once', () => {
+      /** @type {Browser} */
+      let browser;
+      Given('an app that attempts silent login', () => {
+        browser = new Browser(createApp({ session: { store }, authRequired: false, attemptSilentLogin: true }));
+      });
+
+      Then('the first page is a login without a prompt', async () => {
+        const response = await browser.get('/');
+        expect(new URL(response.headers.get('location')).searchParams.get('prompt')).to.equal('none');
+      });
+
+      And('the next page is answered by the app', async () => {
+        expect((await browser.get('/')).status).to.equal(200);
+      });
+    });
+  });
+});
+
+Feature('Fetch API handler errors', () => {
+  beforeEachScenario(() => {
+    nock.cleanAll();
+    setupDiscovery();
+  });
+
+  Scenario('custom error answer', () => {
+    /** @type {Response} */
+    let response;
+    When('a callback fails in an app with an error handler', async () => {
+      const onError = (/** @type {Error} */ err) => new Response(`sorry: ${err.message}`, { status: 418 });
+      const browser = new Browser(createApp({ authRequired: false }, { onError }));
+      response = await browser.get(`/callback?code=${randomUUID()}`);
+    });
+
+    Then('the error handler answers', async () => {
+      expect(response.status).to.equal(418);
+      expect(await response.text()).to.match(/^sorry: "auth_verification" cookie not found/);
+    });
+  });
+
+  Scenario('session store fails', () => {
+    Then('the error handler answers, or the handler rejects without one', async () => {
+      const store = new CustomStore();
+      store.get = () => Promise.reject(new Error('store is down'));
+      const request = () => new Request('http://example.local/', { headers: { cookie: 'appSession=some-id' } });
+
+      const answered = await createApp({ session: { store } }, { onError: (err) => new Response(err.message, { status: 503 }) }).fetch(
+        request()
+      );
+      expect(answered.status).to.equal(503);
+      expect(await answered.text()).to.equal('store is down');
+
+      const error = await createApp({ session: { store } })
+        .fetch(request())
+        .catch((err) => err);
+      expect(error).to.have.property('message', 'store is down');
+    });
+  });
+
+  Scenario('app fails', () => {
+    Then('the handler rejects with the error', async () => {
+      const handler = auth({ ...baseConfig, authRequired: false }).handler(() => {
+        throw new Error('boom');
+      });
+      const error = await handler(new Request('http://example.local/')).catch((err) => err);
+      expect(error).to.have.property('message', 'boom');
+    });
+  });
+});
+
+/**
+ * @param {Partial<import('@aller/openid-connect/fetch').FetchConfigParams>} config
+ * @param {import('@aller/openid-connect/fetch').FetchHandlerOptions} [options]
+ */
+function createApp(config, options) {
+  const handler = auth({ ...baseConfig, ...config }).handler((request, { oidc }) => {
+    const { pathname } = new URL(request.url);
+    if (pathname === '/session') return Response.json(oidc.session?.getSessionData() ?? null);
+    if (pathname === '/admin') return new Response('admin');
+    return Response.json(oidc.user ?? null);
+  }, options);
+  return { fetch: handler };
+}
+
+/**
+ * @param {Response} response login redirect to the issuer
+ */
+function loginParams(response) {
+  const { searchParams } = new URL(response.headers.get('location'));
+  return { state: searchParams.get('state'), nonce: searchParams.get('nonce') };
+}
+
+/**
+ * @param {Browser} browser
+ * @param {Response} loginResponse login redirect to the issuer
+ * @param {string} sub
+ * @param {Record<string, any>} [claims] additional id token claims
+ */
+async function completeLogin(browser, loginResponse, sub, claims) {
+  const { state, nonce } = loginParams(loginResponse);
+  nock('https://op.example.com')
+    .post('/oauth/token')
+    .reply(200, { id_token: await makeIdToken({ sub, nonce, ...claims }), access_token: randomUUID(), token_type: 'Bearer' });
+  return browser.get(`/callback?${new URLSearchParams({ code: randomUUID(), state })}`);
+}
+
+/**
+ * @param {Browser} browser
+ * @param {string} sub
+ * @param {Record<string, any>} [claims] additional id token claims
+ */
+async function login(browser, sub, claims) {
+  const response = await completeLogin(browser, await browser.get('/login'), sub, claims);
+  expect(response.status, await response.text()).to.equal(302);
+  expect((await json(await browser.get('/session')))?.sub).to.equal(sub);
+}
+
+/**
+ * @param {Response} response
+ * @returns {Promise<any>} parsed JSON body
+ */
+function json(response) {
+  return response.json();
+}

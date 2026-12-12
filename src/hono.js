@@ -1,5 +1,5 @@
-import { FetchAuth } from './fetch.js';
-import { checkAccess, claimCheckGuard, claimEqualsGuard, claimIncludesGuard, LOGIN, requiresAuthGuard } from './guards.js';
+import { enforce, FetchAuth } from './fetch.js';
+import { claimCheckGuard, claimEqualsGuard, claimIncludesGuard, requiresAuthGuard } from './guards.js';
 
 export { ForbiddenError, OpenIDConnectBadRequest, OpenIDConnectError, ServiceUnavailableError, UnauthorizedError } from './errors.js';
 export { FetchContext } from './fetch.js';
@@ -124,18 +124,4 @@ function honoGuard(guard) {
     if (response) return response;
     await next();
   };
-}
-
-/**
- * Enforce a guard on a request. Resolves to the login response when the request is sent to login, rejects when it is refused
- * @param {import('types').Guard} guard
- * @param {Request} request
- * @param {import('./fetch.js').FetchContext} [oidc]
- * @returns {Promise<Response | undefined>}
- */
-async function enforce(guard, request, oidc) {
-  const login = oidc && { errorOnRequiredAuth: oidc.errorOnRequiredAuth, acceptsHtml: () => oidc.acceptsHtml() };
-  const outcome = checkAccess(guard, /** @type {import('types').OidcRequest} */ (request), login);
-  if (outcome === LOGIN) return await oidc.login();
-  if (outcome) throw outcome;
 }

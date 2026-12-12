@@ -10,6 +10,10 @@
       "types": "./types/index.d.ts",
       "import": "./src/index.js"
     },
+    "./fetch": {
+      "types": "./types/index.d.ts",
+      "import": "./src/fetch-api.js"
+    },
     "./hono": {
       "types": "./types/index.d.ts",
       "import": "./src/hono.js"
