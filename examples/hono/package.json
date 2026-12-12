@@ -1,0 +1,13 @@
+{
+  "name": "@aller/openid-connect-example-hono",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file-if-exists=../.env index.js"
+  },
+  "dependencies": {
+    "@aller/openid-connect": "file:../..",
+    "@hono/node-server": "^2.1.11",
+    "hono": "^5.0.1"
+  }
+}

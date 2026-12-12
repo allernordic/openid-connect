@@ -3,7 +3,7 @@ import { SESSION } from '../../src/constants.js';
 
 describe('access token', () => {
   describe('without a session', () => {
-    const accessToken = new AccessToken({}, /** @type {any} */ ({}), /** @type {any} */ ({}));
+    const accessToken = new AccessToken({}, /** @type {any} */ ({ req: {} }));
 
     it('expires_in is undefined', () => {
       expect(accessToken.expires_in).to.be.undefined;
@@ -20,7 +20,7 @@ describe('access token', () => {
 
   describe('with a session lacking expires_at', () => {
     const req = /** @type {any} */ ({ [SESSION]: { access_token: '__token__', token_type: 'Bearer' } });
-    const accessToken = new AccessToken({}, req, /** @type {any} */ ({}));
+    const accessToken = new AccessToken({}, /** @type {any} */ ({ req }));
 
     it('expires_in is undefined', () => {
       expect(accessToken.expires_in).to.be.undefined;
@@ -39,11 +39,11 @@ describe('access token', () => {
     it('expires_in counts down to expires_at and isExpired() switches when passed', () => {
       const nowEpoch = Math.floor(Date.now() / 1000);
 
-      const fresh = new AccessToken({}, /** @type {any} */ ({ [SESSION]: { expires_at: nowEpoch + 100 } }), /** @type {any} */ ({}));
+      const fresh = new AccessToken({}, /** @type {any} */ ({ req: { [SESSION]: { expires_at: nowEpoch + 100 } } }));
       expect(fresh.expires_in).to.be.within(99, 100);
       expect(fresh.isExpired()).to.be.false;
 
-      const expired = new AccessToken({}, /** @type {any} */ ({ [SESSION]: { expires_at: nowEpoch - 100 } }), /** @type {any} */ ({}));
+      const expired = new AccessToken({}, /** @type {any} */ ({ req: { [SESSION]: { expires_at: nowEpoch - 100 } } }));
       expect(expired.expires_in).to.equal(0);
       expect(expired.isExpired()).to.be.true;
     });

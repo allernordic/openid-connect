@@ -1,4 +1,4 @@
-import { SESSION } from '../../src/constants.js';
+import { COOKIES, SESSION } from '../../src/constants.js';
 import { DefaultCookieStore, CustomCookieStore } from '../../src/cookie-store.js';
 import { CustomStore } from '../helpers/custom-store.js';
 
@@ -44,7 +44,7 @@ describe('cookie store', () => {
         },
       });
       const store = new CustomCookieStore({ session: { name: 'test', store: expiredStore, cookie: {}, genid: () => 'new-id' } });
-      const req = /** @type {any} */ ({ get: () => 'test=some-session-id' });
+      const req = /** @type {any} */ ({ [COOKIES]: { test: 'some-session-id' } });
 
       expect(await store.getSession(req)).to.be.undefined;
     });
@@ -56,7 +56,7 @@ describe('cookie store', () => {
         },
       });
       const store = new CustomCookieStore({ session: { name: 'test', store: brokenStore, cookie: {}, genid: () => 'new-id' } });
-      const req = /** @type {any} */ ({ get: () => 'test=some-session-id' });
+      const req = /** @type {any} */ ({ [COOKIES]: { test: 'some-session-id' } });
 
       const error = await store.getSession(req).catch((err) => err);
       expect(error).to.be.an('error').with.property('message', 'store is down');
@@ -69,7 +69,7 @@ describe('cookie store', () => {
         },
       });
       const store = new CustomCookieStore({ session: { name: 'test', store: malformedStore, cookie: {}, genid: () => 'new-id' } });
-      const req = /** @type {any} */ ({ get: () => 'test=some-session-id' });
+      const req = /** @type {any} */ ({ [COOKIES]: { test: 'some-session-id' } });
 
       expect(await store.getSession(req)).to.be.undefined;
     });
@@ -81,7 +81,7 @@ describe('cookie store', () => {
         },
       });
       const store = new CustomCookieStore({ session: { name: 'test', store: fileStore, cookie: {}, genid: () => 'new-id' } });
-      const req = /** @type {any} */ ({ get: () => 'test=some-session-id' });
+      const req = /** @type {any} */ ({ [COOKIES]: { test: 'some-session-id' } });
 
       expect(await store.getSession(req)).to.be.undefined;
     });

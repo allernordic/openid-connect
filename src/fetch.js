@@ -1,0 +1,193 @@
+import { getConfig } from './config.js';
+import { RequestContext, ResponseContext } from './context.js';
+import { CustomCookieStore, DefaultCookieStore } from './cookie-store.js';
+import { Debug } from './debug.js';
+import { FetchResponseState, fetchExchange } from './http/fetch.js';
+import { endLoggedOutSession, enforceLeadingSlash, loadSession, redact } from './lifecycle.js';
+import { TransientCookieHandler } from './transientHandler.js';
+
+const debug = Debug('fetch');
+
+const kExchange = Symbol('exchange');
+
+/**
+ * OpenID Connect auth for Fetch API requests, the base of the adapters for Fetch based frameworks such as Hono.
+ * A request is handled in three steps: `load` its session, `route` it to the auth routes, and `commit` the session
+ * once the response is ready
+ */
+export class FetchAuth {
+  #store;
+  #transient;
+  /** @type {{method: string, path: string, handle: (oidc: FetchContext) => Promise<Response | undefined>}[]} */
+  #routes = [];
+
+  /**
+   * @param {Partial<import('types').FetchConfigParams>} [params] configuration
+   */
+  constructor(params) {
+    const config = (this.config = getConfig(/** @type {any} */ (params)));
+    debug('configuration object processed, resulting configuration: %O', redact(config));
+    this.#store = config.session.store ? new CustomCookieStore(config) : new DefaultCookieStore(config);
+    this.#transient = new TransientCookieHandler(config);
+
+    const { login, logout, callback, backchannelLogout } = config.routes;
+    if (login) this.#route('GET', login, (oidc) => oidc.login({ returnTo: '/' }));
+    if (logout) this.#route('GET', logout, (oidc) => oidc.logout());
+    if (callback) {
+      this.#route('GET', callback, (oidc) => oidc.callback());
+      this.#route('POST', callback, (oidc) => oidc.callback());
+    }
+    if (config.backchannelLogout) this.#route('POST', backchannelLogout, (oidc) => oidc.backchannelLogout());
+  }
+
+  /**
+   * Load the session of a request and attach the auth context as `request.oidc`. Rejects if the custom session store fails
+   * @param {Request} request
+   * @returns {Promise<FetchContext>}
+   */
+  async load(request) {
+    const config = this.config;
+    const req = /** @type {import('types').OidcRequest} */ (request);
+    if (req.oidc) {
+      throw new Error('request.oidc is already set, did you run the auth middleware twice?');
+    }
+    const oidc = new FetchContext(config, fetchExchange(req, new FetchResponseState()), this.#transient);
+    req.oidc = oidc;
+    await loadSession(this.#store, req, request.headers.get('cookie'), config.session.name);
+    return oidc;
+  }
+
+  /**
+   * Answer the login, logout, callback and Back-Channel Logout routes, and end a session that was logged out by
+   * Back-Channel Logout. Resolves to the response of an auth route, else `undefined` for the app to answer the request
+   * @param {FetchContext} oidc context from `load`
+   * @returns {Promise<Response | undefined>}
+   */
+  async route(oidc) {
+    const ex = oidc[kExchange];
+    const { pathname } = new URL(ex.req.url);
+    const route = this.#routes.find(({ method, path }) => method === ex.method && matchPath(path, pathname));
+    if (route) return route.handle(oidc);
+
+    // @ts-ignore
+    if (this.config.backchannelLogout && this.config.backchannelLogout.isLoggedOut !== false) {
+      await endLoggedOutSession(this.config, ex.req);
+    }
+  }
+
+  /**
+   * Save the session, to the custom store if one is configured. Resolves to the `Set-Cookie` header values for the response
+   * @param {FetchContext} oidc context from `load`
+   * @returns {Promise<string[]>}
+   */
+  async commit(oidc) {
+    const { req, res } = oidc[kExchange];
+    if (this.config.session.store) await this.#store.set(req);
+    this.#store.setCookie(req, res);
+    return res.cookies.splice(0);
+  }
+
+  /**
+   * @param {string} method
+   * @param {string} path
+   * @param {(oidc: FetchContext) => Promise<Response | undefined>} handle
+   */
+  #route(method, path, handle) {
+    debug(`adding ${method} ${enforceLeadingSlash(path)} route`);
+    this.#routes.push({ method, path: enforceLeadingSlash(path), handle });
+  }
+}
+
+/**
+ * Auth context of a Fetch API request: the session, as `req.oidc` in Express, and the login, logout and callback
+ * actions, as `res.oidc` in Express. The actions resolve to the `Response` to answer with, or `undefined` when
+ * the request should continue to the app, e.g. when a silent login is not attempted
+ */
+export class FetchContext extends RequestContext {
+  #response;
+  #ex;
+  /**
+   * @param {import('types').ConfigParams} config
+   * @param {import('types').HttpExchange} ex
+   * @param {TransientCookieHandler} transient
+   */
+  constructor(config, ex, transient) {
+    super(config, ex);
+    this.#ex = ex;
+    this.#response = new ResponseContext(config, ex, transient);
+  }
+
+  /** @internal */
+  get [kExchange]() {
+    return this.#ex;
+  }
+
+  /**
+   * Whether an unauthenticated request to a protected route fails instead of starting a login
+   */
+  get errorOnRequiredAuth() {
+    return this.#response.errorOnRequiredAuth;
+  }
+
+  /**
+   * Whether the request accepts an HTML response, i.e. comes from a browser that can be sent to login
+   */
+  acceptsHtml() {
+    return this.#ex.acceptsHtml();
+  }
+
+  /**
+   * Start a login at the issuer
+   * @param {import('types').LoginOptions} [options]
+   * @returns {Promise<Response | undefined>}
+   */
+  login(options) {
+    return this.#response.login(options);
+  }
+
+  /**
+   * End the session, and at the issuer when `idpLogout` is enabled
+   * @param {import('types').LogoutOptions} [options]
+   * @returns {Promise<Response>}
+   */
+  logout(options) {
+    return this.#response.logout(options);
+  }
+
+  /**
+   * Complete a login when the issuer calls back
+   * @param {import('types').CallbackOptions} [options]
+   * @returns {Promise<Response>}
+   */
+  callback(options) {
+    return this.#response.callback(options);
+  }
+
+  /**
+   * Answer a Back-Channel Logout request from the issuer
+   * @returns {Promise<Response>}
+   */
+  backchannelLogout() {
+    return this.#response.backchannelLogout();
+  }
+
+  /**
+   * Attempt a login without user interaction, once per browser session, for an anonymous request that accepts HTML.
+   * Resolves to `undefined` when no attempt is made
+   * @param {import('types').LoginOptions} [options]
+   * @returns {Promise<Response | undefined>}
+   */
+  async silentLogin(options) {
+    return await this.#response.silentLogin(options);
+  }
+}
+
+/**
+ * Whether a route path matches a request path, case insensitively and with an optional trailing slash
+ * @param {string} path route path
+ * @param {string} pathname request path
+ */
+function matchPath(path, pathname) {
+  const normalize = (/** @type {string} */ value) => (value.length > 1 ? value.replace(/\/$/, '') : value).toLowerCase();
+  return normalize(path) === normalize(pathname);
+}

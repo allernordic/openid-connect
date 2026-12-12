@@ -1,6 +1,6 @@
 # @aller/openid-connect
 
-Express middleware for apps using OpenID connect.
+Express and Hono middleware for apps using OpenID connect.
 
 [![Build](https://github.com/allernordic/openid-connect/actions/workflows/build.yaml/badge.svg)](https://github.com/allernordic/openid-connect/actions/workflows/build.yaml)
 [![Build Windows](https://github.com/allernordic/openid-connect/actions/workflows/build-windows.yaml/badge.svg)](https://github.com/allernordic/openid-connect/actions/workflows/build-windows.yaml)
@@ -10,6 +10,7 @@ Inspired and borrowed from [express-openid-connect](https://www.npmjs.com/packag
 <!-- toc -->
 
 - [Usage](#usage)
+- [Hono](#hono)
 - [Default routes](#default-routes)
 - [API](#api)
   - [`auth(params)`](#authparams)
@@ -63,6 +64,42 @@ app.get('/protected', requiresAuth(), (req, res) => {
   res.send('plus content');
 });
 ```
+
+## Hono
+
+`@aller/openid-connect/hono` brings the same session, routes and claim checks to [Hono](https://hono.dev) on Node.js. The auth context is `c.var.oidc`: it has the session properties of `req.oidc`, e.g. `user` and `accessToken`, and the actions of `res.oidc`, e.g. `login()`, which resolve to the `Response` to answer with. Errors are thrown to `app.onError`; they carry `statusCode` as they do with Express.
+
+```javascript
+import { Hono } from 'hono';
+
+import { auth, claimEquals, requiresAuth } from '@aller/openid-connect/hono';
+
+/** @type {Hono<import('@aller/openid-connect/hono').OidcEnv>} */
+const app = new Hono();
+
+app.use(
+  auth({
+    baseURL: 'https://app.example.com',
+    secret: 'supers3cret',
+    clientID: 'insecure-client-id',
+    issuerBaseURL: 'https://op.example.com',
+    authRequired: false,
+  })
+);
+
+app.get('/profile', requiresAuth(), (c) => c.json(c.var.oidc.user));
+app.get('/admin', claimEquals('role', 'admin'), (c) => c.text('admins only'));
+app.get('/admin-login', (c) => c.var.oidc.login({ returnTo: '/admin' }));
+
+app.onError((err, c) => c.json({ message: err.message }, /** @type {any} */ (err).statusCode || 500));
+```
+
+- Mount `auth()` with `app.use()` at the root of the app, the routes are matched against the full request path.
+- Hooks such as `afterCallback` and `getLoginState` receive the Fetch API `Request`, with the auth context as `req.oidc`, in place of the Express request, and in place of the Express response an object whose `cookie()` and `clearCookie()` set cookies on the response.
+- `baseURL: 'autodetect'` uses the URL of the request, `X-Forwarded-*` headers are not considered. Behind a proxy, set `baseURL`.
+- `requiresBearerAuth` is Express only for now.
+
+Runnable apps for each framework are in [`examples`](./examples), npm workspaces of this package: run `npm install` at the root, copy `examples/.env.example` to `examples/.env`, and `npm start -w examples/hono` or `npm start -w examples/express`.
 
 ## Default routes
 

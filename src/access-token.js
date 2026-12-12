@@ -5,17 +5,14 @@ import { TokenSetSession } from './session.js';
 
 export class AccessToken {
   #config;
-  #req;
-  #res;
+  #ex;
   /**
    * @param {import('types').ConfigParams} config
-   * @param {import('express').Request} req
-   * @param {import('express').Response} res
+   * @param {import('types').HttpExchange} ex
    */
-  constructor(config, req, res) {
+  constructor(config, ex) {
     this.#config = config;
-    this.#req = req;
-    this.#res = res;
+    this.#ex = ex;
   }
 
   /**
@@ -23,12 +20,12 @@ export class AccessToken {
    * @type {import('./session.js').Session}
    */
   get #session() {
-    return this.#req[SESSION];
+    return this.#ex.req[SESSION];
   }
 
   /** @type {ReturnType<import('./cookie-store.js').DefaultCookieStore['api']>} */
   get #cookieApi() {
-    return this.#req[SESSION_STORE];
+    return this.#ex.req[SESSION_STORE];
   }
 
   /**
@@ -89,9 +86,9 @@ export class AccessToken {
     session.update(refreshed);
 
     if (config.afterCallback) {
-      const req = this.#req;
-      const updatedSession = await config.afterCallback(req, this.#res, session.getSessionData(), {
-        returnTo: req.query.return_to,
+      const ex = this.#ex;
+      const updatedSession = await config.afterCallback(ex.req, ex.res, session.getSessionData(), {
+        returnTo: ex.query.return_to,
       });
       session.decorate(updatedSession);
     }
@@ -99,7 +96,7 @@ export class AccessToken {
     await this.#cookieApi.setSessionCookie();
 
     // @ts-ignore
-    return new this.constructor(config, this.#req, this.#res);
+    return new this.constructor(config, this.#ex);
   }
 
   toJSON() {

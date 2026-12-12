@@ -1,3 +1,7 @@
+/**
+ * Attempt a login without user interaction, once per browser session, for anonymous requests that accept HTML
+ * @returns {import('express').RequestHandler}
+ */
 export function attemptSilentLogin() {
   /**
    * Silent login

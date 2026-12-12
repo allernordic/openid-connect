@@ -2,6 +2,8 @@ import { Request, Response, RequestHandler } from 'express';
 import type { JWK, CryptoKey, JWTPayload, JWTHeaderParameters } from 'jose';
 import type { KeyObject } from 'node:crypto';
 import { RequestContext, ResponseContext } from '../src/context.js';
+import type { FetchContext } from '../src/fetch.js';
+import type { FetchResponseState } from '../src/http/fetch.js';
 
 /**
  * Extend express interfaces (Response/Request) to support oidc param
@@ -295,7 +297,7 @@ interface CallbackOptions {
 /**
  * Custom options to configure Back-Channel Logout on your application.
  */
-interface BackchannelLogoutOptions {
+interface BackchannelLogoutOptions<Req = Request> {
   /**
    * Used to store Back-Channel Logout entries, you can specify a separate store
    * for this or just reuse {@link SessionConfigParams.store} if you are using one already.
@@ -324,7 +326,7 @@ interface BackchannelLogoutOptions {
    *
    * You can override this to implement your own Back-Channel Logout logic
    */
-  isLoggedOut?: false | ((req: Request, config: ConfigParams) => Promise<boolean> | boolean);
+  isLoggedOut?: false | ((req: Req, config: ConfigParams) => Promise<boolean> | boolean);
 
   /**
    * When {@link backchannelLogout} is enabled, upon successful login the SDK keeps an earlier Back-Channel
@@ -333,7 +335,7 @@ interface BackchannelLogoutOptions {
    *
    * You can override this to implement your own Back-Channel Logout logic
    */
-  onLogin?: false | ((req: Request, config: ConfigParams) => Promise<void> | void);
+  onLogin?: false | ((req: Req, config: ConfigParams) => Promise<void> | void);
 
   /**
    * For testing only - allows insecure JWT decoding without verification
@@ -347,7 +349,7 @@ interface BackchannelLogoutOptions {
  * {@link ConfigParams.issuerBaseURL issuerBaseURL}, {@link ConfigParams.baseURL baseURL}, {@link ConfigParams.clientID clientID}
  * and {@link ConfigParams.secret secret} are required but can be configured with environmental variables. {@link ConfigParams.clientSecret clientSecret} is not required but can also be configured this way.
  */
-interface ConfigParams {
+interface ConfigParams<Req = Request, Res = Response> {
   /**
    * REQUIRED. The secret(s) used to derive an encryption key for the user identity in a stateless session cookie,
    * to sign the transient cookies used by the login callback and to sign the custom session store cookies if
@@ -360,7 +362,7 @@ interface ConfigParams {
   /**
    * Object defining application session cookie attributes.
    */
-  session?: SessionConfigParams;
+  session?: SessionConfigParams<Req>;
 
   /**
    *  URL parameters used when redirecting users to the authorization server to log in.
@@ -480,7 +482,7 @@ interface ConfigParams {
    * }))
    * ``
    */
-  getLoginState?: (req: Request, options: LoginOptions) => Record<string, any> | Promise<Record<string, any>>;
+  getLoginState?: (req: Req, options: LoginOptions) => Record<string, any> | Promise<Record<string, any>>;
 
   /**
    * Function for custom callback handling after receiving and validating the ID Token and before redirecting.
@@ -500,8 +502,8 @@ interface ConfigParams {
    * ``
    */
   afterCallback?: (
-    req: Request,
-    res: Response,
+    req: Req,
+    res: Res,
     session: Session,
     decodedState?: { [key: string]: any }
   ) => Session | Record<string, any> | Promise<Session | Record<string, any>>;
@@ -556,7 +558,7 @@ interface ConfigParams {
    *
    * See: https://openid.net/specs/openid-connect-backchannel-1_0.html
    */
-  backchannelLogout?: boolean | BackchannelLogoutOptions;
+  backchannelLogout?: boolean | BackchannelLogoutOptions<Req>;
 
   /**
    * Configuration for the login, logout, callback and postLogoutRedirect routes.
@@ -784,7 +786,7 @@ interface SessionStore<Data = Session> {
 /**
  * Configuration parameters used for the application session.
  */
-interface SessionConfigParams {
+interface SessionConfigParams<Req = Request> {
   /**
    * String value for the cookie name used for the internal session.
    * This value must only include letters, numbers, and underscores.
@@ -815,7 +817,7 @@ interface SessionConfigParams {
    * cryptographically strong random value of sufficient size or sign the cookie
    * by setting {@Link signSessionStoreCookie} to `true`.
    */
-  genid?: (req: Request) => Promise<string> | string;
+  genid?: (req: Req) => Promise<string> | string;
 
   /**
    * Sign the session store cookies to reduce the chance of collisions
@@ -1153,4 +1155,82 @@ export enum ClientAssertionSigningAlg {
   ES384 = 'ES384',
   ES512 = 'ES512',
   EdDSA = 'EdDSA',
+}
+
+/**
+ * Fetch API request handled by a Fetch based adapter, e.g. Hono. Hooks receive it in place of the Express request
+ */
+interface OidcRequest extends globalThis.Request {
+  oidc: FetchContext;
+  [x: symbol]: any;
+}
+
+/**
+ * Configuration of the Fetch based adapters, e.g. Hono. Hooks receive the {@link OidcRequest} and, in place of the
+ * Express response, the response state that collects the cookies to set
+ */
+type FetchConfigParams = ConfigParams<OidcRequest, FetchResponseState>;
+
+/**
+ * Hono environment of the routes after the `auth()` middleware, the auth context is `c.var.oidc`
+ */
+interface OidcEnv {
+  Variables: {
+    oidc: FetchContext;
+  };
+}
+
+/**
+ * Request as the session, guards and hooks see it, an Express request or an {@link OidcRequest}
+ */
+interface OidcRequestState {
+  oidc?: RequestContext;
+  bearerAuth?: BearerAuthContext;
+  url?: string;
+  [x: symbol]: any;
+}
+
+/**
+ * Sets and clears response cookies, an Express response or a `FetchResponseState`
+ */
+interface CookieWriter {
+  cookie(name: string, value: unknown, options?: Record<string, any>): unknown;
+  clearCookie(name: string, options?: Record<string, any>): unknown;
+}
+
+/**
+ * Per-request HTTP exchange that login, logout and callback work against, for Express or the Fetch API
+ */
+interface HttpExchange {
+  /** Request handed to hooks, carries the session */
+  req: any;
+  /** Response handed to hooks, sets cookies */
+  res: any;
+  method: string;
+  /** Path and query of the request */
+  originalUrl: string;
+  query: Record<string, any>;
+  /** URL encoded request body, if any */
+  form(): Promise<Record<string, any> | undefined>;
+  /** Protocol and host of the request, for an autodetected `baseURL` */
+  origin(): string;
+  acceptsHtml(): boolean;
+  setHeader(name: string, value: string): void;
+  /** Redirect, the Fetch API exchange resolves to the response */
+  redirect(url: string): any;
+  /** Answer with a status and an optional JSON body, the Fetch API exchange resolves to the response */
+  reply(status: number, body?: object): any;
+  /** Continue to the app, or fail with an error */
+  next(err?: unknown): any;
+}
+
+/**
+ * Access requirement of the `requiresAuth` family
+ */
+interface Guard {
+  /** `true` when the request is not authenticated */
+  requiresLogin(req: any): boolean;
+  /** Error when the authenticated request is not authorized */
+  authorize?: (req: any) => Error | void;
+  options: RequiresAuthOptions;
 }

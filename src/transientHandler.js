@@ -22,7 +22,7 @@ export class TransientCookieHandler {
   /**
    * Set the transaction cookie
    *
-   * @param {import('express').Response} res Express Response object.
+   * @param {import('types').CookieWriter} res response cookie writer.
    * @param {string} value Cookie value
    * @param {Object} [opts] Cookie options
    * @param {"lax"|"none"|"strict"|boolean} [opts.sameSite] SameSite attribute of "none," "lax," or "strict". Default is "none".
@@ -60,7 +60,7 @@ export class TransientCookieHandler {
   /**
    * Get the verified value of the transaction cookie
    *
-   * @param {import('express').Request} req Express Request object.
+   * @param {import('types').OidcRequestState} req request carrying the parsed cookies.
    *
    * @return {Promise<string|undefined>} Cookie value or undefined if the cookie was not found or is invalid.
    */
@@ -79,7 +79,7 @@ export class TransientCookieHandler {
   /**
    * Clear the transaction cookie from the browser
    *
-   * @param {import('express').Response} res Express Response object.
+   * @param {import('types').CookieWriter} res response cookie writer.
    */
   clearTransactionCookie(res) {
     const { secure, sameSite } = this.sessionCookieConfig;
@@ -92,7 +92,7 @@ export class TransientCookieHandler {
    * Clear a cookie from the browser
    *
    * @param {string} name Cookie name
-   * @param {import('express').Response} res Express Response object
+   * @param {import('types').CookieWriter} res response cookie writer
    * @param {any} opts Optional SameSite and Secure cookie options for modern browsers
    */
   deleteCookie(name, res, opts = {}) {

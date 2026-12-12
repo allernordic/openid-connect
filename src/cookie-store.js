@@ -1,7 +1,7 @@
 import { AssertionError } from 'node:assert';
 import { isDeepStrictEqual } from 'node:util';
 
-import { parseCookie, stringifySetCookie } from 'cookie';
+import { stringifySetCookie } from 'cookie';
 
 import {
   COOKIES,
@@ -95,7 +95,7 @@ export class DefaultCookieStore {
 
   /**
    * Get session from request cookies
-   * @param {import('express').Request} req
+   * @param {import('types').OidcRequestState} req
    * @returns {Promise<import('./session.js').Session>}
    */
   async getSession(req) {
@@ -121,7 +121,7 @@ export class DefaultCookieStore {
 
   /**
    * Store session from request
-   * @param {import('express').Request} req
+   * @param {import('types').OidcRequestState} req
    */
   set(req) {
     const session = req[SESSION];
@@ -131,12 +131,12 @@ export class DefaultCookieStore {
 
   /**
    * Get session cookie from request
-   * @param {import('express').Request} req
+   * @param {import('types').OidcRequestState} req
    * @returns session cookie value, if any
    */
   getCookie(req) {
     const sessionName = this.sessionName;
-    const cookies = (req[COOKIES] = parseCookie(req.get('cookie') || ''));
+    const cookies = req[COOKIES];
     if (sessionName in cookies) {
       return cookies[this.sessionName];
     } else if (`${sessionName}.0` in cookies) {
@@ -161,7 +161,7 @@ export class DefaultCookieStore {
 
   /**
    * @param {string} name
-   * @param {import('express').Response} res
+   * @param {import('types').CookieWriter} res
    */
   clearCookie(name, res) {
     const { domain, path, sameSite, secure } = this.cookieConfig;
@@ -175,8 +175,8 @@ export class DefaultCookieStore {
 
   /**
    * Clear session cookie[s]
-   * @param {import('express').Request} req
-   * @param {import('express').Response} res
+   * @param {import('types').OidcRequestState} req
+   * @param {import('types').CookieWriter} res
    */
   clearSessionCookies(req, res) {
     const { domain, path, sameSite, secure } = this.cookieConfig;
@@ -193,8 +193,8 @@ export class DefaultCookieStore {
   }
 
   /**
-   * @param {import('express').Request} req
-   * @param {import('express').Response} res
+   * @param {import('types').OidcRequestState} req
+   * @param {import('types').CookieWriter} res
    * @param {object} options
    * @param {number} [options.uat]
    * @param {number} [options.iat]
@@ -255,7 +255,7 @@ export class DefaultCookieStore {
 
   /**
    * Generate session cookie value
-   * @param {import('express').Request} req
+   * @param {import('types').OidcRequestState} req
    */
   async #generateSessionCookie(req) {
     /** @type {import('./session.js').Session} */
@@ -292,7 +292,7 @@ export class DefaultCookieStore {
     return Math.min(uat + rollingDuration, iat + duration);
   }
   /**
-   * @param {import('express').Request} req
+   * @param {import('types').OidcRequestState} req
    */
   api(req) {
     const self = this;
@@ -334,7 +334,7 @@ export class CustomCookieStore extends DefaultCookieStore {
 
   /**
    * Get session from request cookies
-   * @param {import('express').Request} req
+   * @param {import('types').OidcRequestState} req
    * @returns {Promise<import('./session.js').Session>}
    */
   async getSession(req) {
@@ -346,12 +346,12 @@ export class CustomCookieStore extends DefaultCookieStore {
     }
 
     // never reuse the id from a cookie without a valid session, it may be planted to get access to the session after login
-    req[SESSION_ID] = await this.config.session.genid(req);
+    req[SESSION_ID] = await this.config.session.genid(/** @type {any} */ (req));
   }
 
   /**
    * Read the session that the request cookie refers to
-   * @param {import('express').Request} req
+   * @param {import('types').OidcRequestState} req
    * @returns {Promise<import('./session.js').Session | undefined>}
    */
   async #readSession(req) {
@@ -416,7 +416,7 @@ export class CustomCookieStore extends DefaultCookieStore {
   /**
    * Store session from request. A session that was ended by another request in the meantime is not stored,
    * and changes made by other requests are kept unless this request changed the session as well
-   * @param {import('express').Request} req
+   * @param {import('types').OidcRequestState} req
    */
   async set(req) {
     const sessionId = req[REGENERATED_SESSION_ID] || req[SESSION_ID];
@@ -464,8 +464,8 @@ export class CustomCookieStore extends DefaultCookieStore {
   /**
    * Set or clear the session cookie. The cookie is left alone if another request ended the session,
    * since the browser may already have the cookie of a new session
-   * @param {import('express').Request} req
-   * @param {import('express').Response} res
+   * @param {import('types').OidcRequestState} req
+   * @param {import('types').CookieWriter} res
    */
   setCookie(req, res) {
     if (req[SESSION_ENDED]) return;
@@ -474,7 +474,7 @@ export class CustomCookieStore extends DefaultCookieStore {
 
   /**
    * Generate session cookie value
-   * @param {import('express').Request} req
+   * @param {import('types').OidcRequestState} req
    */
   async #generateSessionCookie(req) {
     /** @type {import('./session.js').Session} */
@@ -493,7 +493,7 @@ export class CustomCookieStore extends DefaultCookieStore {
   }
 
   /**
-   * @param {import('express').Request} req
+   * @param {import('types').OidcRequestState} req
    */
   api(req) {
     const self = this;
@@ -505,7 +505,7 @@ export class CustomCookieStore extends DefaultCookieStore {
        * @param {import('./session.js').Session} session
        */
       async replaceSession(session) {
-        req[REGENERATED_SESSION_ID] = await self.config.session.genid(req);
+        req[REGENERATED_SESSION_ID] = await self.config.session.genid(/** @type {any} */ (req));
         req[SESSION] = session;
       },
       /**

@@ -20,22 +20,19 @@ const validResponseTypes = ['id_token', 'code id_token', 'code'];
 
 export class RequestContext {
   #config;
-  #req;
-  #res;
+  #ex;
   /**
    * @param {import('types').ConfigParams} config
-   * @param {import('express').Request} req
-   * @param {import('express').Response} res
+   * @param {import('types').HttpExchange} ex
    */
-  constructor(config, req, res) {
+  constructor(config, ex) {
     this.#config = config;
-    this.#req = req;
-    this.#res = res;
+    this.#ex = ex;
   }
 
   /** @type {import('./session.js').Session} */
   get session() {
-    return this.#req[SESSION];
+    return this.#ex.req[SESSION];
   }
 
   get idToken() {
@@ -53,7 +50,7 @@ export class RequestContext {
       return undefined;
     }
 
-    return new AccessToken(this.#config, this.#req, this.#res);
+    return new AccessToken(this.#config, this.#ex);
   }
 
   get idTokenClaims() {
@@ -93,36 +90,28 @@ export class RequestContext {
 export class ResponseContext {
   /** @type {import('types').ConfigParams} config */
   #config;
-  /** @type {import('express').Request} req */
-  #req;
-  /** @type {import('express').Response} res */
-  #res;
-  /** @type {import('express').NextFunction} next */
-  #next;
+  /** @type {import('types').HttpExchange} */
+  #ex;
   /** @type {import('./transientHandler.js').TransientCookieHandler} */
   #transient;
   /**
    * @param {import('types').ConfigParams} config
-   * @param {import('express').Request} req
-   * @param {import('express').Response} res
-   * @param {import('express').NextFunction} next
+   * @param {import('types').HttpExchange} ex
    * @param {import('./transientHandler.js').TransientCookieHandler} transient transient cookie handler
    */
-  constructor(config, req, res, next, transient) {
+  constructor(config, ex, transient) {
     this.#config = config;
-    this.#req = req;
-    this.#res = res;
-    this.#next = next;
+    this.#ex = ex;
     this.#transient = transient;
   }
 
   /** @type {import('./session.js').Session} */
   get session() {
-    return this.#req[SESSION];
+    return this.#ex.req[SESSION];
   }
 
   set session(value) {
-    this.#req[SESSION] = value;
+    this.#ex.req[SESSION] = value;
   }
 
   get hasBackchannelLogout() {
@@ -131,15 +120,14 @@ export class ResponseContext {
 
   /** @type {ReturnType<import('./cookie-store.js').DefaultCookieStore['api']>} */
   get cookieApi() {
-    return this.#req[SESSION_STORE];
+    return this.#ex.req[SESSION_STORE];
   }
 
   get baseURL() {
     const base = this.#config.baseURL;
     if (base !== BASE_URL_AUTODETECT) return base;
 
-    const req = this.#req;
-    return `${req.protocol}://${getHost(req)}`;
+    return this.#ex.origin();
   }
 
   /**
@@ -158,24 +146,16 @@ export class ResponseContext {
    * @param {import('types').LoginOptions} [options]
    */
   silentLogin(options) {
-    const req = this.#req;
-    // cookies are always parsed by appSession before res.oidc is attached
-    const silentLoginAttempted = !!req[COOKIES][SKIP_SILENT_LOGIN_COOKIE_NAME];
+    const ex = this.#ex;
+    // cookies are always parsed when the session is loaded, before the contexts are attached
+    const silentLoginAttempted = !!ex.req[COOKIES][SKIP_SILENT_LOGIN_COOKIE_NAME];
 
-    if (silentLoginAttempted || req.oidc.isAuthenticated() || !req.accepts('html')) {
-      return this.#next();
+    if (silentLoginAttempted || ex.req.oidc.isAuthenticated() || !ex.acceptsHtml()) {
+      return ex.next();
     }
 
     debug('Attempting silent login');
-    const { secure, domain, path, sameSite } = this.#config.session.cookie;
-
-    this.#res.cookie(SKIP_SILENT_LOGIN_COOKIE_NAME, true, {
-      httpOnly: true,
-      secure,
-      domain,
-      path,
-      sameSite,
-    });
+    this.cancelSilentLogin();
 
     return this.login({
       ...options,
@@ -202,8 +182,7 @@ export class ResponseContext {
    */
   async login(options) {
     const config = this.#config;
-    const req = this.#req;
-    const res = this.#res;
+    const ex = this.#ex;
     const transient = this.#transient;
     try {
       const { client } = await getClient(config);
@@ -213,9 +192,9 @@ export class ResponseContext {
       if (options?.returnTo) {
         returnTo = options.returnTo;
         debug('req.oidc.login() called with returnTo: %s', returnTo);
-      } else if (req.method === 'GET' && req.originalUrl) {
+      } else if (ex.method === 'GET' && ex.originalUrl) {
         // Collapse any leading slashes to a single slash to prevent Open Redirects
-        returnTo = req.originalUrl.replace(/^\/+/, '/');
+        returnTo = ex.originalUrl.replace(/^\/+/, '/');
         debug('req.oidc.login() without returnTo, using: %s', returnTo);
       }
 
@@ -230,9 +209,9 @@ export class ResponseContext {
         returnTo,
       };
 
-      const stateValue = await config.getLoginState(req, authOptions);
+      const stateValue = await config.getLoginState(ex.req, authOptions);
       if (typeof stateValue !== 'object') {
-        return this.#next(new Error('Custom state value must be an object.'));
+        return ex.next(new Error('Custom state value must be an object.'));
       }
 
       if (authOptions.silent) {
@@ -268,7 +247,7 @@ export class ResponseContext {
         authParams.code_challenge = await calculatePKCECodeChallenge(authVerification.code_verifier);
       }
 
-      await transient.setTransactionCookie(res, JSON.stringify(authVerification), {
+      await transient.setTransactionCookie(ex.res, JSON.stringify(authVerification), {
         sameSite: response_mode === 'form_post' ? 'none' : config.transactionCookie.sameSite,
       });
 
@@ -278,14 +257,14 @@ export class ResponseContext {
       } catch (err) {
         if (!authOptions.silent) throw err;
         debug('silent login failed, continuing as anonymous: %o', err);
-        return this.#next();
+        return ex.next();
       }
 
       debug('redirecting to %s', authorizationUrl);
-      res.set('cache-control', 'no-store');
-      res.redirect(authorizationUrl.toString());
+      ex.setHeader('cache-control', 'no-store');
+      return ex.redirect(authorizationUrl.toString());
     } catch (err) {
-      this.#next(err);
+      return ex.next(err);
     }
   }
 
@@ -302,8 +281,7 @@ export class ResponseContext {
    */
   async logout(options) {
     const config = this.#config;
-    const req = this.#req;
-    const res = this.#res;
+    const ex = this.#ex;
 
     try {
       let returnUrl = options?.returnTo || config.routes.postLogoutRedirect;
@@ -313,24 +291,24 @@ export class ResponseContext {
         returnUrl = new URL(returnUrl, this.baseURL).toString();
       }
 
-      this.#res.oidc.cancelSilentLogin();
+      this.cancelSilentLogin();
 
-      if (!req.oidc.isAuthenticated()) {
+      if (!ex.req.oidc.isAuthenticated()) {
         debug('end-user already logged out, redirecting to %s', returnUrl);
 
-        return res.redirect(await this.getLogoutUrl(returnUrl, undefined, options?.logoutParams));
+        return ex.redirect(await this.getLogoutUrl(returnUrl, undefined, options?.logoutParams));
       }
 
-      const idToken = req.oidc.idToken;
+      const idToken = ex.req.oidc.idToken;
 
       this.session = undefined;
 
       returnUrl = await this.getLogoutUrl(returnUrl, idToken, options?.logoutParams);
 
       debug('logging out of identity provider, redirecting to %s', returnUrl.split('?')[0]);
-      res.redirect(returnUrl);
+      return ex.redirect(returnUrl);
     } catch (err) {
-      this.#next(err);
+      return ex.next(err);
     }
   }
 
@@ -347,26 +325,25 @@ export class ResponseContext {
    */
   async callback(options) {
     const config = this.#config;
-    const req = this.#req;
-    const res = this.#res;
+    const ex = this.#ex;
     const transient = this.#transient;
 
-    res.set('cache-control', 'no-store');
+    ex.setHeader('cache-control', 'no-store');
 
     let state;
     let sessionChanged = false;
     /** @type {import('./session.js').Session} */
     let previousSession;
     try {
-      const authVerification = await transient.getTransactionCookie(req);
+      const authVerification = await transient.getTransactionCookie(ex.req);
 
       // without the transaction there is nothing to verify the response against, accepting it would allow login CSRF
       if (!authVerification) {
-        transient.clearTransactionCookie(res);
+        transient.clearTransactionCookie(ex.res);
 
-        if (req.oidc.isAuthenticated()) {
+        if (ex.req.oidc.isAuthenticated()) {
           debug('callback without transaction cookie, user is already authenticated, redirecting to %s', this.baseURL);
-          return res.redirect(this.baseURL);
+          return ex.redirect(this.baseURL);
         }
 
         throw new OpenIDConnectBadRequest(
@@ -377,7 +354,7 @@ export class ResponseContext {
       const checks = JSON.parse(authVerification);
       state = decodeState(checks.state);
 
-      const callbackParams = req.method === 'POST' ? req.body : req.query;
+      const callbackParams = ex.method === 'POST' ? await ex.form() : ex.query;
 
       // the cookie is kept, it belongs to another login that may still complete, e.g. in another tab
       if ((callbackParams?.code || callbackParams?.error) && callbackParams.state !== checks.state) {
@@ -386,7 +363,7 @@ export class ResponseContext {
         );
       }
 
-      transient.clearTransactionCookie(res);
+      transient.clearTransactionCookie(ex.res);
 
       const { client, issuer } = await getClient(config);
       const redirectUri = options?.redirectUri || this.getRedirectUri();
@@ -399,7 +376,7 @@ export class ResponseContext {
         clientAssertionPayload: {
           aud: issuer.issuer,
         },
-        isFormPost: req.method === 'POST',
+        isFormPost: ex.method === 'POST',
       });
 
       const currentSession = (previousSession = this.session);
@@ -418,43 +395,42 @@ export class ResponseContext {
       }
 
       if (config.afterCallback) {
-        const updatedSession = await config.afterCallback(req, res, this.session.getSessionData(), state);
+        const updatedSession = await config.afterCallback(ex.req, ex.res, this.session.getSessionData(), state);
         this.session.decorate(updatedSession);
       }
 
-      if (req.oidc.isAuthenticated() && this.hasBackchannelLogout && this.backchannelLogoutOptions.onLogin !== false) {
-        await (this.backchannelLogoutOptions.onLogin || onLogin)(req, config);
+      if (ex.req.oidc.isAuthenticated() && this.hasBackchannelLogout && this.backchannelLogoutOptions.onLogin !== false) {
+        await (this.backchannelLogoutOptions.onLogin || onLogin)(ex.req, config);
       }
 
       await this.cookieApi.setSessionCookie();
 
       // last, a failed login that resumes silent login would be attempted over and over again
-      this.#res.oidc.resumeSilentLogin();
+      this.resumeSilentLogin();
     } catch (err) {
       if (!state?.attemptingSilentLogin) {
         // a login rejected after its session was assigned, e.g. by afterCallback, must not stay logged in
         if (sessionChanged) this.session = undefined;
         if (err instanceof OpenIDConnectError) err.state = state;
-        return this.#next(err);
+        return ex.next(err);
       }
 
       if (sessionChanged) await this.cookieApi.restoreSession(previousSession);
     }
 
     const redirectTo = state?.returnTo || this.baseURL;
-    res.redirect(redirectTo);
+    return ex.redirect(redirectTo);
   }
 
   async backchannelLogout() {
     const config = this.#config;
-    const req = this.#req;
-    const res = this.#res;
+    const ex = this.#ex;
 
-    res.setHeader('cache-control', 'no-store');
+    ex.setHeader('cache-control', 'no-store');
 
-    const logoutToken = req.body?.logout_token;
+    const logoutToken = (await ex.form())?.logout_token;
     if (!logoutToken) {
-      return res.status(400).json({
+      return ex.reply(400, {
         error: 'invalid_request',
         error_description: 'Missing logout_token',
       });
@@ -466,15 +442,14 @@ export class ResponseContext {
       const onToken = this.backchannelLogoutOptions.onLogoutToken || onLogoutToken;
       try {
         await onToken(token, config);
-        res.status(200).send();
+        return ex.reply(200);
       } catch (/** @type {any} */ e) {
         debug('req.oidc.backchannelLogout() failed with: %s', e.message);
-        res.status(400).json({
+        return ex.reply(400, {
           error: 'application_error',
           error_description: 'The application failed to invalidate the session.',
         });
       }
-      return;
     }
 
     try {
@@ -523,27 +498,26 @@ export class ResponseContext {
         debug('Logout token verified successfully');
       } catch (/** @type {any} */ verificationError) {
         debug('Logout token verification failed: %s', verificationError.message);
-        res.status(400).json({
+        return ex.reply(400, {
           error: 'invalid_token',
           error_description: 'Invalid logout token',
         });
-        return;
       }
 
       const onToken = this.backchannelLogoutOptions?.onLogoutToken || onLogoutToken;
       try {
         await onToken(verifiedToken, config);
-        res.status(200).send();
+        return ex.reply(200);
       } catch (/** @type {any} */ e) {
         debug('req.oidc.backchannelLogout() failed with: %s', e.message);
-        res.status(400).json({
+        return ex.reply(400, {
           error: 'application_error',
           error_description: 'The application failed to invalidate the session.',
         });
       }
     } catch (err) {
       debug('Backchannel logout error', err);
-      res.status(500).json({
+      return ex.reply(500, {
         error: 'server_error',
         error_description: 'Internal server error processing logout token',
       });
@@ -562,7 +536,7 @@ export class ResponseContext {
    */
   cancelSilentLogin() {
     const { secure, domain, path, sameSite } = this.#config.session.cookie;
-    this.#res.cookie(SKIP_SILENT_LOGIN_COOKIE_NAME, true, {
+    this.#ex.res.cookie(SKIP_SILENT_LOGIN_COOKIE_NAME, true, {
       httpOnly: true,
       secure,
       domain,
@@ -573,7 +547,7 @@ export class ResponseContext {
 
   resumeSilentLogin() {
     const { secure, domain, path, sameSite } = this.#config.session.cookie;
-    this.#res.clearCookie(SKIP_SILENT_LOGIN_COOKIE_NAME, {
+    this.#ex.res.clearCookie(SKIP_SILENT_LOGIN_COOKIE_NAME, {
       httpOnly: true,
       secure,
       domain,
@@ -606,17 +580,4 @@ export class ResponseContext {
       ...logoutParams,
     });
   }
-}
-
-/**
- * Get the host and port that the client requested. Express 4 has no equivalent, its `req.host` lacks the port
- * @param {import('express').Request} req
- * @returns {string}
- */
-function getHost(req) {
-  const forwardedHost = req.get('x-forwarded-host');
-  if (forwardedHost && req.app.get('trust proxy fn')(req.socket.remoteAddress, 0)) {
-    return forwardedHost.split(',')[0].trim();
-  }
-  return req.get('host');
 }

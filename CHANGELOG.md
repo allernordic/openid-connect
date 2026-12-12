@@ -1,5 +1,12 @@
 # Change Log
 
+## Unreleased
+
+### Additions
+
+- Hono support as `@aller/openid-connect/hono`: `auth()`, the `requiresAuth` family and `attemptSilentLogin()` as Hono middleware, with the auth context as `c.var.oidc`. Hooks receive the Fetch API `Request`
+- `express` is an optional peer dependency, as is `hono`
+
 ## v2.2.0
 
 ### Security

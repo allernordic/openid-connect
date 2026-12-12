@@ -1,8 +1,8 @@
 import onHeaders from 'on-headers';
 
-import { SESSION, SESSION_STORE } from '../constants.js';
 import { DefaultCookieStore, CustomCookieStore } from '../cookie-store.js';
 import { Debug } from '../debug.js';
+import { loadSession } from '../lifecycle.js';
 
 const debug = Debug('session');
 
@@ -24,13 +24,7 @@ export function appSession(config) {
     }
 
     try {
-      await store.getSession(req);
-
-      attachSessionObject(req, sessionName);
-
-      const cookieApi = (req[SESSION_STORE] = store.api(req));
-
-      await cookieApi.setSessionCookie();
+      await loadSession(store, req, req.get('cookie'), sessionName);
     } catch (err) {
       return next(err);
     }
@@ -45,27 +39,6 @@ export function appSession(config) {
 
     return next();
   };
-}
-
-/**
- * Expose session data on the request as `req[sessionName]`
- * @param {import('express').Request} req
- * @param {string} sessionName
- */
-function attachSessionObject(req, sessionName) {
-  Object.defineProperty(req, sessionName, {
-    enumerable: true,
-    get() {
-      return this[SESSION]?.getSessionData();
-    },
-    set(arg) {
-      if (arg === null || arg === undefined) {
-        this[SESSION] = undefined;
-      } else {
-        throw new TypeError('session object cannot be reassigned');
-      }
-    },
-  });
 }
 
 /**
