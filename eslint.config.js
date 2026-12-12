@@ -116,6 +116,12 @@ export default [
     },
   },
   {
-    ignores: ['CHANGELOG.md', 'coverage/**', 'docs/**', 'node_modules/**', 'tmp/**'],
+    files: ['examples/**/*.jsx'],
+    languageOptions: {
+      parserOptions: { ecmaFeatures: { jsx: true } },
+    },
+  },
+  {
+    ignores: ['CHANGELOG.md', 'coverage/**', 'docs/**', 'node_modules/**', 'tmp/**', 'examples/*/.next/**', 'examples/*/next-env.d.ts'],
   },
 ];

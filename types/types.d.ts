@@ -1234,3 +1234,18 @@ interface Guard {
   authorize?: (req: any) => Error | void;
   options: RequiresAuthOptions;
 }
+
+/**
+ * Options of the Next.js `proxy()` and `withAuth()`
+ */
+interface NextHandlerOptions {
+  /**
+   * Access requirement, from `requiresAuth()` or a claim check. In `proxy()` it replaces {@link ConfigParams.authRequired} for the request
+   */
+  guard?: Guard;
+  /**
+   * Answer an error, e.g. a failed callback or a refused guard. By default errors with a `statusCode` are answered
+   * with it as JSON and other errors are thrown
+   */
+  onError?: (err: any, request: globalThis.Request) => globalThis.Response | Promise<globalThis.Response>;
+}

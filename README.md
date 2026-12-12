@@ -1,6 +1,6 @@
 # @aller/openid-connect
 
-Express and Hono middleware for apps using OpenID connect.
+Express, Hono and Next.js middleware for apps using OpenID connect.
 
 [![Build](https://github.com/allernordic/openid-connect/actions/workflows/build.yaml/badge.svg)](https://github.com/allernordic/openid-connect/actions/workflows/build.yaml)
 [![Build Windows](https://github.com/allernordic/openid-connect/actions/workflows/build-windows.yaml/badge.svg)](https://github.com/allernordic/openid-connect/actions/workflows/build-windows.yaml)
@@ -11,6 +11,7 @@ Inspired and borrowed from [express-openid-connect](https://www.npmjs.com/packag
 
 - [Usage](#usage)
 - [Hono](#hono)
+- [Next.js](#nextjs)
 - [Default routes](#default-routes)
 - [API](#api)
   - [`auth(params)`](#authparams)
@@ -99,7 +100,44 @@ app.onError((err, c) => c.json({ message: err.message }, /** @type {any} */ (err
 - `baseURL: 'autodetect'` uses the URL of the request, `X-Forwarded-*` headers are not considered. Behind a proxy, set `baseURL`.
 - `requiresBearerAuth` is Express only for now.
 
-Runnable apps for each framework are in [`examples`](./examples), npm workspaces of this package: run `npm install` at the root, copy `examples/.env.example` to `examples/.env`, and `npm start -w examples/hono` or `npm start -w examples/express`.
+## Next.js
+
+`@aller/openid-connect/next` supports the Next.js App Router, from Next.js 16 where `proxy.js` runs on Node.js. Create the auth once and use it in three places:
+
+- `oidc.proxy(request, { guard })` in `proxy.js` answers the login, logout and callback routes, protects pages with a guard from `requiresAuth()` or a claim check, in place of `authRequired`, and renews the session cookie. Pages and Route Handlers of the same request see the renewed cookies.
+- `oidc.withAuth(handler, { guard })` wraps a Route Handler: the auth context is `oidc` in its second argument, and changes to the session, e.g. a refreshed access token, are saved.
+- `await oidc.getContext(await headers())` gives a Server Component the auth context. Server Components cannot set cookies, so changes to the session there are not saved.
+
+```javascript
+import { auth, claimEquals, requiresAuth } from '@aller/openid-connect/next';
+
+// lib/auth.js
+const oidc = auth({
+  baseURL: 'https://app.example.com',
+  secret: 'supers3cret',
+  clientID: 'insecure-client-id',
+  issuerBaseURL: 'https://op.example.com',
+  authRequired: false,
+});
+
+// proxy.js
+const guards = { '/profile': requiresAuth(), '/admin': claimEquals('role', 'admin') };
+
+export function proxy(request) {
+  return oidc.proxy(request, { guard: guards[new URL(request.url).pathname] });
+}
+
+// app/api/me/route.js
+export const GET = oidc.withAuth((request, { oidc: context }) => Response.json(context.user), {
+  guard: requiresAuth({ errorOnRequiredAuth: true }),
+});
+```
+
+- Errors, e.g. a failed callback or a refused guard, are answered with their `statusCode` and `{ error, message }` as JSON. Pass `onError(err, request)` to `proxy()` or `withAuth()` to answer them yourself; errors without a `statusCode` are thrown.
+- Hooks receive the Fetch API `Request`, as with Hono.
+- A `proxy.js` that runs for every page is required: it renews the session and ends sessions logged out by Back-Channel Logout.
+
+Runnable apps for each framework are in [`examples`](./examples), npm workspaces of this package: run `npm install` at the root, copy `examples/.env.example` to `examples/.env`, and `npm start -w examples/hono` or `npm start -w examples/express`. The Next.js app is built first: `npm run build -w examples/next && npm start -w examples/next`.
 
 ## Default routes
 

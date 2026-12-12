@@ -1,0 +1,16 @@
+{
+  "name": "@aller/openid-connect-example-next",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start"
+  },
+  "dependencies": {
+    "@aller/openid-connect": "file:../..",
+    "next": "^16.5.1",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  }
+}

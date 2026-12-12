@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-`@aller/openid-connect` — Express and Hono middleware providing OpenID Connect auth. Inspired by `express-openid-connect`, rebuilt on top of the current `openid-client` (v6) and `jose` (v6). Published as ESM only, entry points `src/index.js` (Express) and `src/hono.js` (`@aller/openid-connect/hono`), with generated `.d.ts` from JSDoc; `express` and `hono` are optional peers.
+`@aller/openid-connect` — Express, Hono and Next.js middleware providing OpenID Connect auth. Inspired by `express-openid-connect`, rebuilt on top of the current `openid-client` (v6) and `jose` (v6). Published as ESM only, entry points `src/index.js` (Express), `src/hono.js` (`@aller/openid-connect/hono`) and `src/next.js` (`@aller/openid-connect/next`), with generated `.d.ts` from JSDoc; `express`, `hono` and `next` are optional peers.
 
 Node >= 22 required (`.nvmrc` pins 22). Type: `module`.
 
@@ -31,6 +31,10 @@ The OIDC handling never touches a framework directly. `ResponseContext`, `Reques
 ### Hono (`src/hono.js`, `src/fetch.js`)
 
 `FetchAuth` is the Fetch API core: `load(request)` parses cookies, loads the session and sets `request.oidc` to a `FetchContext` (a `RequestContext` with the `ResponseContext` actions); `route(oidc)` answers the auth routes (case insensitive, optional trailing slash) and runs the Back-Channel `isLoggedOut` check; `commit(oidc)` saves to a custom store and returns the `Set-Cookie` values. The Hono `auth()` middleware runs load → route → `authRequired` guard → silent login, then `await next()` and commits onto `c.res` with `c.header(..., { append: true })`. When it throws it commits first, so the cookies reach the `app.onError` response. Hono middleware sets `c.var.oidc`; errors are thrown unchanged for `app.onError`.
+
+### Next.js (`src/next.js`)
+
+`auth(params)` returns a `NextOidc` on the same `FetchAuth` core. `proxy(request, { guard, onError })` is for `proxy.js`: it answers the auth routes, enforces the guard (else `authRequired`) and silent login, commits, and for pass-through requests returns the `NextResponse.next({ request: { headers } })` equivalent with the `Cookie` request header updated by the committed `Set-Cookie`s, so pages and Route Handlers of the same request see a renewed or ended session. `withAuth(handler, { guard, onError })` wraps a Route Handler and commits; `getContext(headers)` loads a read-only context for Server Components. Guards here are plain `Guard` objects from `src/guards.js`. Errors with a `statusCode` are answered as JSON `{ error, message }` (never use the class name, production builds minify it); others are thrown. Two Next.js constraints shape the code: `src/next.js` must not import `next` (Turbopack compiles `next/server.js` imports from a dependency to `undefined`), so `src/http/next.js` builds the `x-middleware-*` pass-through response and `test/src/next-test.js` checks it against the installed `NextResponse.next()`; and Next.js rejects a relative `Location` from the proxy, so `finish()` makes redirects absolute.
 
 ### Express
 
@@ -75,12 +79,13 @@ JSDoc in `src/` drives types. `types/types.d.ts` declares `Express.Request#oidc`
 
 ## Examples
 
-`examples/<framework>/` are runnable apps, npm workspaces of the root package (`"workspaces": ["examples/*"]`), each with its own `package.json` depending on `"@aller/openid-connect": "file:../.."`. They read `ISSUER_BASE_URL`, `CLIENT_ID`, `CLIENT_SECRET`, `SECRET` and `PORT` from `examples/.env` (see `examples/.env.example`); start one with `npm start -w examples/hono`. They are linted with the root config.
+`examples/<framework>/` are runnable apps, npm workspaces of the root package (`"workspaces": ["examples/*"]`), each with its own `package.json` depending on `"@aller/openid-connect": "file:../.."`. They read `ISSUER_BASE_URL`, `CLIENT_ID`, `CLIENT_SECRET`, `SECRET` and `PORT` from `examples/.env` (see `examples/.env.example`); start one with `npm start -w examples/hono`. `examples/next` needs `npm run build -w examples/next` first; its `next.config.mjs` sets the Turbopack root to the repository root because the library is linked from there, and `.jsx` files are linted with JSX parsing (`eslint.config.js`). They are linted with the root config.
 
 ## Testing conventions
 
 - Feature files live in `test/feature/`, unit-ish tests at `test/*.tests.js`. Both styles use Gherkin blocks from `mocha-scenarios`.
 - Hono tests (`test/feature/hono-feature.js`) call `app.request()` directly, no server; the `Browser` helper at the bottom keeps cookies between requests.
+- Next.js tests (`test/feature/next-feature.js`) run without Next: `createApp` calls `proxy()` and then the page or Route Handler with the request headers that the proxy overrides, as Next does.
 - Use `nock` for issuer discovery and token endpoints — see `test/helpers/openid-helper.js` (`setupDiscovery`) and `test/fixture/` for shared certs, JWKS, and app builders.
 - `node:test`'s `mock.timers` is used to freeze `Date` inside scenarios that assert cookie expiry or token timing.
 - Never wait out a real timeout in a test: mock the timers with `node:test` and `mock.timers.tick` to the deadline. `mock.timers` in Node 22 does not cover `AbortSignal.timeout`, so use `mockAbortTimeout` and `createStalledFetch` from `test/helpers/stalled-fetch.js` to test a stalled issuer.

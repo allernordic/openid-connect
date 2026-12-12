@@ -5,7 +5,8 @@
 ### Additions
 
 - Hono support as `@aller/openid-connect/hono`: `auth()`, the `requiresAuth` family and `attemptSilentLogin()` as Hono middleware, with the auth context as `c.var.oidc`. Hooks receive the Fetch API `Request`
-- `express` is an optional peer dependency, as is `hono`
+- Next.js App Router support as `@aller/openid-connect/next`: `proxy()` for `proxy.js`, `withAuth()` for Route Handlers and `getContext()` for Server Components, with guards from `requiresAuth()` and the claim checks
+- `express` is an optional peer dependency, as are `hono` and `next`
 
 ## v2.2.0
 

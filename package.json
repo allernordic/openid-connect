@@ -1,7 +1,7 @@
 {
   "name": "@aller/openid-connect",
   "version": "2.2.0",
-  "description": "Express and Hono middleware to protect web applications using OpenID Connect.",
+  "description": "Express, Hono and Next.js middleware to protect web applications using OpenID Connect.",
   "type": "module",
   "module": "./src/index.js",
   "types": "./types/index.d.ts",
@@ -13,6 +13,10 @@
     "./hono": {
       "types": "./types/index.d.ts",
       "import": "./src/hono.js"
+    },
+    "./next": {
+      "types": "./types/index.d.ts",
+      "import": "./src/next.js"
     }
   },
   "author": {
@@ -75,6 +79,7 @@
     "memorystore": "^1.6.8",
     "mocha": "^12.0.3",
     "mocha-scenarios": "^1.0.1",
+    "next": "^16.5.1",
     "nock": "^14.0.10",
     "prettier": "^3.6.2",
     "supertest": "^7.3.0",
@@ -84,13 +89,17 @@
   "peerDependencies": {
     "express": ">= 4.17.0",
     "hono": ">= 5.0.0",
-    "jose": "6.x"
+    "jose": "6.x",
+    "next": ">= 16.0.0"
   },
   "peerDependenciesMeta": {
     "express": {
       "optional": true
     },
     "hono": {
+      "optional": true
+    },
+    "next": {
       "optional": true
     }
   },
