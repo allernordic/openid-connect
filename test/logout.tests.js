@@ -124,6 +124,44 @@ describe('logout route', () => {
     });
   });
 
+  it('should redirect to postLogoutRedirect when the specified returnTo is an auth route', async () => {
+    const router = auth({
+      ...defaultConfig,
+      routes: {
+        logout: '/sign-out',
+        postLogoutRedirect: '/after-logout-in-auth-config',
+      },
+    });
+    const server = createApp(router);
+    router.get('/logout', (req, res) => res.oidc.logout({ returnTo: /** @type {string} */ (req.query.to) }));
+
+    for (const returnTo of ['/sign-out', '/Sign-Out/', 'http://example.org/callback?code=x']) {
+      const response = await request(server).get('/logout').query({ to: returnTo });
+      expect(response.statusCode, response.text).to.equal(302);
+      expect(response.headers.location, returnTo).to.equal('http://example.org/after-logout-in-auth-config');
+    }
+  });
+
+  it('should redirect to the login route when it is the specified returnTo', async () => {
+    const router = auth({ ...defaultConfig, routes: { logout: false } });
+    const server = createApp(router);
+    router.get('/logout', (_req, res) => res.oidc.logout({ returnTo: '/login' }));
+
+    const response = await request(server).get('/logout');
+    expect(response.statusCode, response.text).to.equal(302);
+    expect(response.headers.location).to.equal('http://example.org/login');
+  });
+
+  it('should redirect to the base url when postLogoutRedirect is the logout route', async () => {
+    const server = createApp(auth({ ...defaultConfig, routes: { postLogoutRedirect: 'http://example.org/logout/' } }));
+
+    const agent = request.agent(server);
+    await login(agent);
+    const { response } = await logout(agent);
+    expect(response.statusCode, response.text).to.equal(302);
+    expect(response.headers.location).to.equal('http://example.org/');
+  });
+
   it('should redirect to a relative returnTo on the request origin with an autodetected baseURL', async () => {
     const router = auth({
       ...defaultConfig,

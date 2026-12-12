@@ -4,7 +4,7 @@ import { CustomCookieStore, DefaultCookieStore } from './cookie-store.js';
 import { Debug } from './debug.js';
 import { checkAccess, LOGIN } from './guards.js';
 import { FetchResponseState, fetchExchange } from './http/fetch.js';
-import { endLoggedOutSession, enforceLeadingSlash, loadSession, redact } from './lifecycle.js';
+import { endLoggedOutSession, enforceLeadingSlash, loadSession, matchPath, redact } from './lifecycle.js';
 import { TransientCookieHandler } from './transientHandler.js';
 
 const debug = Debug('fetch');
@@ -224,14 +224,4 @@ export function finish(response, cookies, request) {
   for (const cookie of cookies) result.headers.append('set-cookie', cookie);
   if (location) result.headers.set('location', new URL(location, request.url).toString());
   return result;
-}
-
-/**
- * Whether a route path matches a request path, case insensitively and with an optional trailing slash
- * @param {string} path route path
- * @param {string} pathname request path
- */
-function matchPath(path, pathname) {
-  const normalize = (/** @type {string} */ value) => (value.length > 1 ? value.replace(/\/$/, '') : value).toLowerCase();
-  return normalize(path) === normalize(pathname);
 }

@@ -13,6 +13,7 @@ import { OpenIDConnectBadRequest, OpenIDConnectError } from './errors.js';
 import { onLogIn as onLogin } from './hooks/backchannelLogout/onLogIn.js';
 import { onLogoutToken } from './hooks/backchannelLogout/onLogoutToken.js';
 import { getRemoteJWKSet } from './jwks.js';
+import { enforceLeadingSlash, matchPath } from './lifecycle.js';
 import { Session, TokenSetSession } from './session.js';
 
 const debug = Debug('context');
@@ -284,11 +285,17 @@ export class ResponseContext {
     const ex = this.#ex;
 
     try {
+      // returning to the logout route would log out over and over again, the callback fails without a login
+      const authRoutes = [config.routes.logout, config.routes.callback];
       let returnUrl = config.routes.postLogoutRedirect;
-      if (options?.returnTo && isSameOrigin(options.returnTo, this.baseURL)) {
+      if (options?.returnTo && isReturnTarget(options.returnTo, this.baseURL, authRoutes)) {
         returnUrl = options.returnTo;
       } else if (options?.returnTo) {
-        debug('req.oidc.logout() refused returnTo %s on another origin', options.returnTo);
+        debug('req.oidc.logout() refused returnTo %s on another origin or to an auth route', options.returnTo);
+      }
+      if (isAuthRoute(returnUrl, this.baseURL, authRoutes)) {
+        debug('req.oidc.logout() refused postLogoutRedirect %s to an auth route', returnUrl);
+        returnUrl = '';
       }
       debug('req.oidc.logout() with return url: %s', returnUrl);
 
@@ -424,8 +431,10 @@ export class ResponseContext {
     }
 
     const returnTo = state?.returnTo;
-    if (returnTo && isSameOrigin(returnTo, this.baseURL)) return ex.redirect(returnTo);
-    if (returnTo) debug('refused returnTo %s on another origin, redirecting to %s', returnTo, this.baseURL);
+    // returning to the login route would log in over and over again while the user has a session at the issuer
+    const { login, logout, callback } = config.routes;
+    if (returnTo && isReturnTarget(returnTo, this.baseURL, [login, logout, callback])) return ex.redirect(returnTo);
+    if (returnTo) debug('refused returnTo %s on another origin or to an auth route, redirecting to %s', returnTo, this.baseURL);
     return ex.redirect(this.baseURL);
   }
 
@@ -590,6 +599,17 @@ export class ResponseContext {
 }
 
 /**
+ * Whether the user may be redirected to a target: it stays on the origin of the app, so that it cannot send the user
+ * to another site, and it is none of the given auth routes
+ * @param {string} url absolute, or relative to `baseURL`
+ * @param {string} baseURL
+ * @param {(string | false)[]} routes auth route paths, `false` for a route that is not mounted
+ */
+function isReturnTarget(url, baseURL, routes) {
+  return isSameOrigin(url, baseURL) && !isAuthRoute(url, baseURL, routes);
+}
+
+/**
  * Whether a redirect target stays on the origin of the app, so that it cannot send the user to another site
  * @param {string} url absolute, or relative to `baseURL`
  * @param {string} baseURL
@@ -600,4 +620,16 @@ function isSameOrigin(url, baseURL) {
   } catch {
     return false;
   }
+}
+
+/**
+ * Whether a redirect target on the origin of the app is one of the given auth routes, matched as the routes are
+ * @param {string} url absolute, or relative to `baseURL`
+ * @param {string} baseURL
+ * @param {(string | false)[]} routes auth route paths, `false` for a route that is not mounted
+ */
+function isAuthRoute(url, baseURL, routes) {
+  if (!isSameOrigin(url, baseURL)) return false;
+  const { pathname } = new URL(url, baseURL);
+  return routes.some((route) => typeof route === 'string' && matchPath(enforceLeadingSlash(route), pathname));
 }

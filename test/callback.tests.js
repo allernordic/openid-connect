@@ -713,6 +713,24 @@ describe('callback response_mode: form_post', () => {
     }
   });
 
+  it('should redirect to baseURL when returnTo from state is an auth route', async () => {
+    const authRoutes = ['/login', '/LOGIN/', 'http://example.local/login?prompt=none', '/logout', '/callback'];
+    for (const returnTo of authRoutes) {
+      setupDiscovery();
+      const response = await hybridCallback(undefined, { state: encodeState({ returnTo }) });
+
+      expect(response.statusCode, response.text).to.equal(302);
+      expect(response.headers.location, returnTo).to.equal('http://example.local');
+    }
+  });
+
+  it('should redirect to baseURL when returnTo from state is a custom login route', async () => {
+    const response = await hybridCallback(undefined, { state: encodeState({ returnTo: '/sign-in' }) }, { routes: { login: 'sign-in' } });
+
+    expect(response.statusCode, response.text).to.equal(302);
+    expect(response.headers.location).to.equal('http://example.local');
+  });
+
   it('should redirect to the request origin when returnTo from state is on another origin with an autodetected baseURL', async () => {
     const response = await hybridCallback(
       undefined,

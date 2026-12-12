@@ -6,6 +6,7 @@
 
 - `secret` is validated without Joi's `binary` type: any `Uint8Array` is accepted, not only a `Buffer`, and errors name the entry and its limit, e.g. `"secret[0]" length must be at least 8 characters long` instead of `"secret" does not match any of the allowed types`. An empty array is rejected
 - after login the user is redirected to `returnTo` only when it is on the origin of `baseURL`, or of the request with `baseURL: 'autodetect'`, else to `baseURL`. Logout ignores a `returnTo` on another origin and redirects to `routes.postLogoutRedirect`. A `returnTo` taken from the request, e.g. `res.oidc.login({ returnTo: req.query.returnTo })`, could send the user to any site
+- after login the user is not redirected to a `returnTo` that is the `login`, `logout` or `callback` route, but to `baseURL`. Logout ignores a `returnTo` to the `logout` or `callback` route, and a `routes.postLogoutRedirect` to one of them falls back to `baseURL`. A `returnTo` of `/login` logged in over and over again while the user had a session at the issuer, and one of `/logout` logged out over and over again
 
 ### Security
 

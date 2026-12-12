@@ -48,6 +48,16 @@ export function enforceLeadingSlash(path) {
 }
 
 /**
+ * Whether a route path matches a request path, case insensitively and with an optional trailing slash
+ * @param {string} path route path
+ * @param {string} pathname request path
+ */
+export function matchPath(path, pathname) {
+  const normalize = (/** @type {string} */ value) => (value.length > 1 ? value.replace(/\/$/, '') : value).toLowerCase();
+  return normalize(path) === normalize(pathname);
+}
+
+/**
  * Get a copy of the configuration that is safe to log
  * @param {import('types').ConfigParams} config
  */
