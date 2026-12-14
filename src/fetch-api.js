@@ -125,4 +125,16 @@ export class FetchOidc {
       return finish(response, await core.commit(oidc), request);
     };
   }
+
+  /**
+   * Auth context of a request, for an app that reads the session without owning it, e.g. a Worker in front of the
+   * app that logs users in. No cookie is set: the session is not renewed and changes to it are not saved. A session
+   * logged out by Back-Channel Logout is ended. The request is left as it is, so it can still go to `handler()`.
+   * Rejects if the custom session store fails
+   * @param {Request} request
+   * @returns {Promise<import('./fetch.js').FetchContext>}
+   */
+  getContext(request) {
+    return this.#core.read(request);
+  }
 }

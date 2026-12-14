@@ -3,10 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { auth, claimEquals, requiresAuth } from '@aller/openid-connect/fetch';
 import nock from 'nock';
 
-import { makeIdToken } from '../fixture/cert.js';
+import { makeIdToken, makeProperLogoutToken } from '../fixture/cert.js';
 import { Browser } from '../helpers/browser.js';
 import { CustomStore } from '../helpers/custom-store.js';
-import { setupDiscovery } from '../helpers/openid-helper.js';
+import { setupDiscovery, setupJwks } from '../helpers/openid-helper.js';
 
 const baseConfig = {
   secret: '__test_session_secret_of_32_characters__',
@@ -76,6 +76,81 @@ const pathGuards = { guard: (request) => (new URL(request.url).pathname === '/ad
 
       And('the next page sends user to the issuer again', async () => {
         expect((await browser.get('/')).status).to.equal(302);
+      });
+    });
+
+    Scenario('a worker in front of the app reads the session', () => {
+      /** @type {Browser} */
+      let browser;
+      /** @type {ReturnType<typeof createApp>} */
+      let app;
+      Given('a logged in user of an app', async () => {
+        app = createApp({ session: { store }, authRequired: false });
+        browser = new Browser(app);
+        await login(browser, 'user-1');
+      });
+
+      /** @type {import('@aller/openid-connect/fetch').FetchOidc} */
+      let worker;
+      And('a worker with the session configuration of the app', () => {
+        worker = auth({ ...baseConfig, session: { store } });
+      });
+
+      /** @type {Request} */
+      let request;
+      /** @type {import('@aller/openid-connect/fetch').FetchContext} */
+      let context;
+      When('the worker reads the context of a request from the user', async () => {
+        request = browserRequest(browser, '/');
+        context = await worker.getContext(request);
+      });
+
+      Then('the worker sees the user', () => {
+        expect(context.isAuthenticated()).to.be.true;
+        expect(context.user).to.include({ sub: 'user-1' });
+      });
+
+      And('the request can still be passed on to the app', async () => {
+        expect(await json(await app.fetch(request))).to.include({ sub: 'user-1' });
+      });
+
+      When('the worker reads the context of an anonymous request', async () => {
+        context = await worker.getContext(new Request('http://example.local/'));
+      });
+
+      Then('the worker sees no user', () => {
+        expect(context.isAuthenticated()).to.be.false;
+      });
+    });
+
+    Scenario('a worker in front of the app reads a session logged out through the back channel', () => {
+      /** @type {ReturnType<typeof createApp>} */
+      let app;
+      /** @type {Browser} */
+      let browser;
+      const backchannelLogout = { store: store ?? new CustomStore() };
+      Given('a logged in user of an app with back-channel logout', async () => {
+        setupJwks();
+        app = createApp({ session: { store }, authRequired: false, backchannelLogout });
+        browser = new Browser(app);
+        await login(browser, 'user-1');
+      });
+
+      When('the issuer logs user out through the back channel', async () => {
+        const logoutToken = await makeProperLogoutToken({ payload: { sub: 'user-1' } });
+        const response = await new Browser(app).post('/backchannel-logout', new URLSearchParams({ logout_token: logoutToken }));
+        expect(response.status).to.equal(200);
+      });
+
+      /** @type {import('@aller/openid-connect/fetch').FetchContext} */
+      let context;
+      And('a worker with the configuration of the app reads the context of a request from the user', async () => {
+        setupDiscovery();
+        context = await auth({ ...baseConfig, session: { store }, backchannelLogout }).getContext(browserRequest(browser, '/'));
+      });
+
+      Then('the worker sees no user', () => {
+        expect(context.isAuthenticated()).to.be.false;
       });
     });
 
@@ -273,6 +348,16 @@ async function login(browser, sub, claims) {
   const response = await completeLogin(browser, await browser.get('/login'), sub, claims);
   expect(response.status, await response.text()).to.equal(302);
   expect((await json(await browser.get('/session')))?.sub).to.equal(sub);
+}
+
+/**
+ * A request from the browser with its cookies, as it reaches a worker in front of the app
+ * @param {Browser} browser
+ * @param {string} path
+ */
+function browserRequest(browser, path) {
+  const cookie = [...browser.cookies].map(([name, value]) => `${name}=${value}`).join('; ');
+  return new Request(`${browser.origin}${path}`, { headers: { accept: 'text/html', cookie } });
 }
 
 /**

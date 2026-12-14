@@ -195,6 +195,24 @@ export const handle = oidc.handler((request, { oidc: context }) => Response.json
 
 Errors are answered as with Next.js: by `onError(err, request)` if given, else as JSON with their `statusCode`; errors without one reject.
 
+`await oidc.getContext(request)` reads the session of a request without owning it, e.g. in a Worker in front of the app that logs users in. Configure it with the `secret` and `session` options of that app. It sets no cookie, so it neither renews the session nor saves changes to it, but it accepts a session cookie split over several cookies, rejects an expired session, decrypts with any of the rotated secrets and ends a session logged out by Back-Channel Logout. The request is left as it is, so it can still be passed to `handler()`.
+
+```javascript
+import { auth } from '@aller/openid-connect/fetch';
+
+const reader = auth({
+  baseURL: 'autodetect',
+  secret: ['a-random-secret-of-at-least-32-characters', 'the-previous-secret-of-at-least-32-characters'],
+  clientID: 'insecure-client-id',
+  issuerBaseURL: 'https://op.example.com',
+});
+
+export async function fetch(request) {
+  const context = await reader.getContext(request);
+  return new Response(context.isAuthenticated() ? `Hello ${context.user.sub}` : 'Hello stranger');
+}
+```
+
 Runnable apps for each framework are in [`examples`](./examples), npm workspaces of this package: run `npm install` at the root, copy `examples/.env.example` to `examples/.env`, and `npm start -w examples/hono`, `npm start -w examples/express` or `npm start -w examples/node`. The Next.js app is built first: `npm run build -w examples/next && npm start -w examples/next`. The Cloudflare Workers app runs locally with `npm run dev -w examples/cloudflare`.
 
 ## Default routes

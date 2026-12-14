@@ -993,6 +993,13 @@ declare module '@aller/openid-connect/fetch' {
 		handler(app: (request: Request, context: {
 			oidc: FetchContext;
 		}) => Response | Promise<Response>, options?: FetchHandlerOptions): (request: Request) => Promise<Response>;
+		/**
+		 * Auth context of a request, for an app that reads the session without owning it, e.g. a Worker in front of the
+		 * app that logs users in. No cookie is set: the session is not renewed and changes to it are not saved. A session
+		 * logged out by Back-Channel Logout is ended. The request is left as it is, so it can still go to `handler()`.
+		 * Rejects if the custom session store fails
+		 * */
+		getContext(request: Request): Promise<FetchContext>;
 		#private;
 	}
 	/**

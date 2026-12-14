@@ -1,6 +1,6 @@
 {
   "name": "@aller/openid-connect",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Express, Hono and Next.js middleware to protect web applications using OpenID Connect.",
   "type": "module",
   "module": "./src/index.js",

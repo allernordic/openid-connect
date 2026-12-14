@@ -59,6 +59,18 @@ export class FetchAuth {
   }
 
   /**
+   * Load the session of a request to read it: the request is left as it is, and a session that was logged out by
+   * Back-Channel Logout is ended. Changes to the session are not saved. Rejects if the custom session store fails
+   * @param {Request} request
+   * @returns {Promise<FetchContext>}
+   */
+  async read(request) {
+    const oidc = await this.load(new Request(request.url, { headers: request.headers }));
+    await this.#endLoggedOutSession(oidc);
+    return oidc;
+  }
+
+  /**
    * Answer the login, logout, callback and Back-Channel Logout routes, and end a session that was logged out by
    * Back-Channel Logout. Resolves to the response of an auth route, else `undefined` for the app to answer the request
    * @param {FetchContext} oidc context from `load`
@@ -70,10 +82,7 @@ export class FetchAuth {
     const route = this.#routes.find(({ method, path }) => method === ex.method && matchPath(path, pathname));
     if (route) return route.handle(oidc);
 
-    // @ts-ignore
-    if (this.config.backchannelLogout && this.config.backchannelLogout.isLoggedOut !== false) {
-      await endLoggedOutSession(this.config, ex.req);
-    }
+    await this.#endLoggedOutSession(oidc);
   }
 
   /**
@@ -86,6 +95,16 @@ export class FetchAuth {
     if (this.config.session.store) await this.#store.set(req);
     this.#store.setCookie(req, res);
     return res.cookies.splice(0);
+  }
+
+  /**
+   * @param {FetchContext} oidc
+   */
+  async #endLoggedOutSession(oidc) {
+    // @ts-ignore
+    if (this.config.backchannelLogout && this.config.backchannelLogout.isLoggedOut !== false) {
+      await endLoggedOutSession(this.config, oidc[kExchange].req);
+    }
   }
 
   /**

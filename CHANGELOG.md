@@ -1,5 +1,11 @@
 # Change Log
 
+## v3.0.1
+
+### Additions
+
+- `auth().getContext(request)` in `@aller/openid-connect/fetch` reads the session of a request without saving it, e.g. in a Worker in front of the app that logs users in
+
 ## v3.0.0
 
 ### Breaking
