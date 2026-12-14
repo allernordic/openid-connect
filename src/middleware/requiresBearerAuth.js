@@ -121,5 +121,7 @@ async function discoverIssuer(discoveryUrl, issuerBaseURL, timeout) {
  * @param {string} url
  */
 function withoutTrailingSlash(url) {
-  return url.replace(/\/+$/, '');
+  let end = url.length;
+  while (end > 0 && url[end - 1] === '/') end--;
+  return url.slice(0, end);
 }
