@@ -10,6 +10,7 @@ import {
   refreshTokenGrant,
   fetchUserInfo,
   allowInsecureRequests,
+  enableNonRepudiationChecks,
   useCodeIdTokenResponseType,
   PrivateKeyJwt,
   ClientSecretJwt,
@@ -240,6 +241,8 @@ async function createClient(config) {
   if (config.allowInsecureRequests) {
     allowInsecureRequests(configuration);
   }
+
+  if (config.verifyIdTokenSignature) enableNonRepudiationChecks(configuration);
 
   const responseType = config.authorizationParams?.response_type || 'code';
   if (responseType.includes('code') && responseType.includes('id_token')) {

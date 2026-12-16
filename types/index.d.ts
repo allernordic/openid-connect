@@ -491,6 +491,13 @@ declare module '@aller/openid-connect' {
 	idTokenSigningAlg?: string;
 
 	/**
+	 * Verify the signature of ID tokens from the token endpoint, at login and refresh, and of signed userinfo responses,
+	 * with the keys at the issuer's `jwks_uri`. Issuer, audience, expiry and nonce are always validated.
+	 * Not supported with `HS*` ID token algorithms. Default is `false`
+	 */
+	verifyIdTokenSignature?: boolean;
+
+	/**
 	 * REQUIRED. The root URL for the token issuer with no trailing slash.
 	 */
 	issuerBaseURL?: string;
@@ -1422,6 +1429,13 @@ declare module '@aller/openid-connect/fetch' {
 	 * String value for the expected ID token algorithm. Default is 'RS256'
 	 */
 	idTokenSigningAlg?: string;
+
+	/**
+	 * Verify the signature of ID tokens from the token endpoint, at login and refresh, and of signed userinfo responses,
+	 * with the keys at the issuer's `jwks_uri`. Issuer, audience, expiry and nonce are always validated.
+	 * Not supported with `HS*` ID token algorithms. Default is `false`
+	 */
+	verifyIdTokenSignature?: boolean;
 
 	/**
 	 * REQUIRED. The root URL for the token issuer with no trailing slash.
@@ -2701,6 +2715,13 @@ declare module '@aller/openid-connect/hono' {
 	 * String value for the expected ID token algorithm. Default is 'RS256'
 	 */
 	idTokenSigningAlg?: string;
+
+	/**
+	 * Verify the signature of ID tokens from the token endpoint, at login and refresh, and of signed userinfo responses,
+	 * with the keys at the issuer's `jwks_uri`. Issuer, audience, expiry and nonce are always validated.
+	 * Not supported with `HS*` ID token algorithms. Default is `false`
+	 */
+	verifyIdTokenSignature?: boolean;
 
 	/**
 	 * REQUIRED. The root URL for the token issuer with no trailing slash.
@@ -4009,6 +4030,13 @@ declare module '@aller/openid-connect/next' {
 	 * String value for the expected ID token algorithm. Default is 'RS256'
 	 */
 	idTokenSigningAlg?: string;
+
+	/**
+	 * Verify the signature of ID tokens from the token endpoint, at login and refresh, and of signed userinfo responses,
+	 * with the keys at the issuer's `jwks_uri`. Issuer, audience, expiry and nonce are always validated.
+	 * Not supported with `HS*` ID token algorithms. Default is `false`
+	 */
+	verifyIdTokenSignature?: boolean;
 
 	/**
 	 * REQUIRED. The root URL for the token issuer with no trailing slash.

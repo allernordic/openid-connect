@@ -216,6 +216,15 @@ const paramsSchema = Joi.object({
     .default(['aud', 'iss', 'iat', 'exp', 'nbf', 'nonce', 'azp', 'auth_time', 's_hash', 'at_hash', 'c_hash']),
   idpLogout: Joi.boolean().optional().default(false),
   idTokenSigningAlg: Joi.string().insensitive().not('none').optional().default('RS256'),
+  verifyIdTokenSignature: Joi.boolean()
+    .optional()
+    .default(false)
+    .when(Joi.ref('idTokenSigningAlg'), {
+      is: Joi.string().pattern(/^HS/i).required(),
+      then: Joi.boolean().valid(false).messages({
+        'any.only': '"verifyIdTokenSignature" is not supported for ID tokens with HMAC based algorithms',
+      }),
+    }),
   issuerBaseURL: Joi.string().uri().required(),
   legacySameSiteCookie: Joi.boolean().optional().default(true),
   authRequired: Joi.boolean().optional().default(true),

@@ -529,6 +529,13 @@ interface ConfigParams<Req = Request, Res = Response> {
   idTokenSigningAlg?: string;
 
   /**
+   * Verify the signature of ID tokens from the token endpoint, at login and refresh, and of signed userinfo responses,
+   * with the keys at the issuer's `jwks_uri`. Issuer, audience, expiry and nonce are always validated.
+   * Not supported with `HS*` ID token algorithms. Default is `false`
+   */
+  verifyIdTokenSignature?: boolean;
+
+  /**
    * REQUIRED. The root URL for the token issuer with no trailing slash.
    */
   issuerBaseURL?: string;

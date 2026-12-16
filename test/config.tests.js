@@ -598,6 +598,26 @@ describe('get config', () => {
     expect(() => getConfig(config)).to.throw(TypeError, '"clientSecret" is required for ID tokens with HMAC based algorithms');
   });
 
+  it('should not verify ID token signatures by default', () => {
+    expect(getConfig(defaultConfig)).to.have.property('verifyIdTokenSignature', false);
+    expect(getConfig({ ...defaultConfig, verifyIdTokenSignature: true })).to.have.property('verifyIdTokenSignature', true);
+  });
+
+  it('should not allow verifyIdTokenSignature for ID tokens with HMAC based algorithms', () => {
+    const config = (verifyIdTokenSignature) => ({
+      ...defaultConfig,
+      clientSecret: '__test_client_secret__',
+      idTokenSigningAlg: 'HS256',
+      verifyIdTokenSignature,
+    });
+    expect(() => getConfig(config(true))).to.throw(
+      TypeError,
+      '"verifyIdTokenSignature" is not supported for ID tokens with HMAC based algorithms'
+    );
+    expect(getConfig(config(false))).to.have.property('verifyIdTokenSignature', false);
+    expect(getConfig(config(undefined))).to.have.property('verifyIdTokenSignature', false);
+  });
+
   it('should allow empty auth params', () => {
     expect(validateAuthorizationParams).to.not.throw();
     expect(() => validateAuthorizationParams({})).to.not.throw();

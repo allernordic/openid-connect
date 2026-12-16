@@ -1,5 +1,11 @@
 # Change Log
 
+## v3.1.0
+
+### Additions
+
+- option `verifyIdTokenSignature` verifies the signature of id tokens from the token endpoint, at login and refresh, and of signed userinfo responses, with the issuer's published keys. Default `false`. An invalid signature fails with the code `OAUTH_INVALID_RESPONSE`
+
 ## v3.0.1
 
 ### Additions
