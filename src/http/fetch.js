@@ -20,7 +20,7 @@ export class FetchResponseState {
    * @param {Omit<import('cookie').SetCookie, 'name' | 'value'>} [options]
    */
   cookie(name, value, options) {
-    this.cookies.push(stringifySetCookie({ path: '/', ...options, name, value: String(value) }));
+    this.cookies.push(stringifySetCookie({ ...options, path: options?.path || '/', name, value: String(value) }));
   }
 
   /**
@@ -30,7 +30,7 @@ export class FetchResponseState {
    */
   clearCookie(name, options) {
     const { maxAge, ...attributes } = options;
-    this.cookies.push(stringifySetCookie({ path: '/', ...attributes, name, value: '', expires: new Date(1) }));
+    this.cookies.push(stringifySetCookie({ ...attributes, path: attributes.path || '/', name, value: '', expires: new Date(1) }));
   }
 }
 

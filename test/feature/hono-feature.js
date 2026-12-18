@@ -100,6 +100,27 @@ const baseConfig = {
       });
     });
 
+    Scenario('user logs out of an app with the auth routes below the root', () => {
+      /** @type {Browser} */
+      let browser;
+      Given('a logged in user of an app with the auth routes below /user', async () => {
+        const routes = { login: '/user/login', logout: '/user/logout', callback: '/user/callback' };
+        browser = new Browser(createApp({ session: { store }, authRequired: false, routes }));
+        const { state, nonce } = loginParams(await browser.get('/user/login'));
+        await setupToken({ sub: 'user-1', nonce });
+        await browser.get(`/user/callback?${new URLSearchParams({ code: randomUUID(), state })}`);
+        expect(await currentUser(browser)).to.equal('user-1');
+      });
+
+      When('user logs out', async () => {
+        await browser.get('/user/logout');
+      });
+
+      Then('user is logged out', async () => {
+        expect(await currentUser(browser)).to.be.undefined;
+      });
+    });
+
     Scenario('issuer posts the login response', () => {
       /** @type {Browser} */
       let browser;

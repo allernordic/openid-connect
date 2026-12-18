@@ -1,5 +1,11 @@
 # Change Log
 
+## v3.1.1
+
+### Fixes
+
+- the Fetch API, Hono and Next.js adapters delete the session and transaction cookies with `Path=/` when `session.cookie.path` is not set. Without a `Path` the browser kept the session cookie when the logout route was below the root, e.g. `/user/logout`, so the user stayed logged in. A transaction cookie set on such a login route had no `Path` either
+
 ## v3.1.0
 
 ### Additions
